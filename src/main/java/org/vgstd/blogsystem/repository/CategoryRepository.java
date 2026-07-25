@@ -9,4 +9,10 @@ import java.util.List;
 public interface CategoryRepository extends JpaRepository<Category, Long> {
     List<Category> findByParentIdOrderBySortOrderAsc(Long parentId);
     List<Category> findAllByOrderBySortOrderAsc();
+    List<Category> findByIdIn(List<Long> ids);
+    List<Category> findByParentIdIn(List<Long> parentIds);
+    boolean existsByParentId(Long parentId);
+    long countByParentId(Long parentId);
+    List<Category> findByName(String name);
+    boolean existsByNameAndParentId(String name, Long parentId);
 }

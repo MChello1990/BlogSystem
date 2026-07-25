@@ -168,6 +168,36 @@ CREATE TABLE bs_operation_log (
 
 
 -- ============================================================
+-- 9. 标签组表（标签层级结构/分组）
+-- ============================================================
+DROP TABLE IF EXISTS bs_tag_group;
+CREATE TABLE bs_tag_group (
+    id          BIGINT          AUTO_INCREMENT  PRIMARY KEY     COMMENT '标签组ID',
+    name        VARCHAR(50)     NOT NULL                        COMMENT '标签组名称',
+    color       VARCHAR(100)    DEFAULT '#409EFF'               COMMENT '标签组颜色',
+    sort_order  INT             DEFAULT 0                       COMMENT '排序号',
+    create_time DATETIME        DEFAULT CURRENT_TIMESTAMP      COMMENT '创建时间',
+    INDEX idx_bs_tg_sort (sort_order)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='标签组表';
+
+-- 标签表增加 group_id 字段
+-- ALTER TABLE bs_tag ADD COLUMN group_id BIGINT DEFAULT NULL COMMENT '所属标签组ID' AFTER color;
+
+-- ============================================================
+-- 10. 分类-标签绑定表（双向绑定与联动筛选）
+-- ============================================================
+DROP TABLE IF EXISTS bs_category_tag_binding;
+CREATE TABLE bs_category_tag_binding (
+    id          BIGINT  AUTO_INCREMENT  PRIMARY KEY     COMMENT '绑定ID',
+    category_id BIGINT  NOT NULL                        COMMENT '分类ID',
+    tag_id      BIGINT  NOT NULL                        COMMENT '标签ID',
+    UNIQUE KEY uk_category_tag (category_id, tag_id),
+    INDEX idx_ctb_category (category_id),
+    INDEX idx_ctb_tag (tag_id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='分类-标签绑定表';
+
+
+-- ============================================================
 -- 初始化默认数据
 -- ============================================================
 
@@ -196,3 +226,10 @@ INSERT INTO bs_tag (name, color) VALUES
 ('后端',       '#1ABC9C'),
 ('教程',       '#E67E22'),
 ('随笔',       '#95A5A6');
+
+-- 示例标签组
+INSERT INTO bs_tag_group (name, color, sort_order) VALUES
+('编程语言',   '#E74C3C', 1),
+('框架',       '#27AE60', 2),
+('数据库技术', '#F39C12', 3),
+('文章类型',   '#95A5A6', 4);

@@ -149,7 +149,7 @@ const Dashboard = {
     template: `
     <div>
         <el-row :gutter="20">
-            <el-col :span="6" v-for="s in stats" :key="s.key">
+            <el-col :span="4" v-for="s in stats" :key="s.key">
                 <div class="stat-card" style="text-align:center;cursor:pointer" @click="$root.switchMenu(s.link)">
                     <div style="font-size:36px;color:#e94560;margin-bottom:8px"><i :class="s.icon"></i></div>
                     <div style="font-size:24px;font-weight:bold">{{ s.count }}</div>
@@ -163,12 +163,14 @@ const Dashboard = {
         { key: 'articles', label: '文章', icon: 'el-icon-document', count: 0, link: 'articles' },
         { key: 'comments', label: '评论', icon: 'el-icon-chat-line-round', count: 0, link: 'comments' },
         { key: 'categories', label: '分类', icon: 'el-icon-folder', count: 0, link: 'categories' },
+        { key: 'tags', label: '标签', icon: 'el-icon-collection-tag', count: 0, link: 'tags' },
     ]}; },
     mounted() {
         axios.get('/user?size=1').then(r => this.stats[0].count = r.data.data.total);
         axios.get('/article?size=1').then(r => this.stats[1].count = r.data.data.total);
         axios.get('/comment?size=1').then(r => this.stats[2].count = r.data.data.total);
         axios.get('/category').then(r => this.stats[3].count = r.data.data.length);
+        axios.get('/tag').then(r => this.stats[4].count = r.data.data.length);
     }
 };
 
@@ -285,36 +287,65 @@ const UserManage = {
     }
 };
 
-// -- 分类管理 --
+// -- 分类管理（增强版：增强树、拖拽排序、标签绑定、校验清理） --
 const CategoryManage = {
     template: `
     <div>
+        <!-- 操作栏 -->
         <div class="card-box" style="margin-bottom:20px">
-            <el-button type="success" icon="el-icon-plus" @click="showDialog()">新增分类</el-button>
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <el-button type="success" icon="el-icon-plus" @click="showDialog()">新增分类</el-button>
+                <el-button type="primary" icon="el-icon-circle-check" @click="showValidate()">数据校验</el-button>
+                <el-button type="danger" icon="el-icon-delete" @click="cleanEmpty" size="small" plain>清理空分类</el-button>
+                <el-button type="info" icon="el-icon-refresh" @click="repairOrphans" size="small" plain>修复孤立节点</el-button>
+            </div>
         </div>
+
+        <!-- 增强版分类树（含文章数和绑定标签） -->
         <div class="card-box">
-            <el-table :data="flatList" border stripe row-key="id" default-expand-all :tree-props="{children:'children',hasChildren:'hasChildren'}">
-                <el-table-column prop="name" label="分类名称" min-width="200">
+            <h3 style="font-size:15px;color:#333;margin-bottom:12px">
+                <i class="el-icon-folder-opened"></i> 分类树结构
+                <span style="color:#999;font-size:12px;margin-left:8px">（文章数 | 绑定标签）</span>
+            </h3>
+            <el-table :data="enhancedFlatList" border stripe row-key="id" default-expand-all
+                :tree-props="{children:'children',hasChildren:'hasChildren'}"
+                v-loading="treeLoading">
+                <el-table-column label="分类名称" min-width="220">
                     <template slot-scope="s">
-                        <span :style="{paddingLeft: (s.row._level || 0) * 24 + 'px'}">
-                            <i class="el-icon-folder" style="color:#e6a23c;margin-right:6px"></i>{{ s.row.name }}
+                        <span :style="{paddingLeft: s.row.depth * 24 + 'px'}" style="display:flex;align-items:center;gap:8px">
+                            <i :class="s.row.hasChildren ? 'el-icon-folder-opened' : 'el-icon-folder'" style="color:#e6a23c"></i>
+                            <span>{{ s.row.name }}</span>
+                            <el-tag size="mini" effect="plain" type="info">{{ s.row.articleCount }} 篇</el-tag>
                         </span>
                     </template>
                 </el-table-column>
-                <el-table-column prop="sortOrder" label="排序" width="80"></el-table-column>
-                <el-table-column label="操作" width="180">
+                <el-table-column label="绑定标签" min-width="200">
+                    <template slot-scope="s">
+                        <el-tag v-for="t in s.row.boundTags" :key="t.id" :color="t.color" effect="dark"
+                            size="mini" style="margin:2px;color:#fff;cursor:pointer" @click.native="unbindTag(s.row.id, t.id)">
+                            {{ t.name }} <i class="el-icon-close" style="margin-left:2px"></i>
+                        </el-tag>
+                        <el-button v-if="s.row.boundTags && s.row.boundTags.length === 0" size="mini" type="text"
+                            @click="showBindDialog(s.row)" style="color:#999">未绑定</el-button>
+                        <el-button size="mini" type="text" icon="el-icon-plus" @click="showBindDialog(s.row)">绑定</el-button>
+                    </template>
+                </el-table-column>
+                <el-table-column prop="sortOrder" label="排序" width="70"></el-table-column>
+                <el-table-column label="操作" width="280">
                     <template slot-scope="s">
                         <el-button size="mini" type="primary" @click="showDialog(s.row)">编辑</el-button>
+                        <el-button size="mini" type="info" @click="showMoveDialog(s.row)">移动</el-button>
                         <el-button size="mini" type="danger" @click="doDelete(s.row.id)">删除</el-button>
                     </template>
                 </el-table-column>
             </el-table>
         </div>
 
+        <!-- 新增/编辑分类弹窗 -->
         <el-dialog :title="isEdit ? '编辑分类' : '新增分类'" :visible.sync="dialogVisible" width="500px">
             <el-form :model="form" ref="formRef" label-width="80px">
                 <el-form-item label="分类名称">
-                    <el-input v-model="form.name"></el-input>
+                    <el-input v-model="form.name" placeholder="请输入分类名称"></el-input>
                 </el-form-item>
                 <el-form-item label="上级分类">
                     <el-select v-model="form.parentId" placeholder="无（顶级分类）" clearable style="width:100%">
@@ -331,12 +362,99 @@ const CategoryManage = {
                 <el-button type="primary" @click="doSave">保存</el-button>
             </span>
         </el-dialog>
+
+        <!-- 移动分类弹窗 -->
+        <el-dialog title="移动分类节点" :visible.sync="moveVisible" width="450px">
+            <el-form label-width="80px">
+                <el-form-item label="当前分类">
+                    <el-tag type="warning">{{ moveForm.name }}</el-tag>
+                </el-form-item>
+                <el-form-item label="新父节点">
+                    <el-select v-model="moveForm.newParentId" placeholder="无（顶级）" clearable style="width:100%">
+                        <el-option v-for="c in allCategories" :key="c.id" :label="c.name" :value="c.id"
+                            :disabled="c.id === moveForm.categoryId"></el-option>
+                    </el-select>
+                </el-form-item>
+                <el-form-item label="新排序">
+                    <el-input-number v-model="moveForm.newSortOrder" :min="0"></el-input-number>
+                </el-form-item>
+            </el-form>
+            <span slot="footer">
+                <el-button @click="moveVisible = false">取消</el-button>
+                <el-button type="primary" @click="doMove" :loading="moving">确认移动</el-button>
+            </span>
+        </el-dialog>
+
+        <!-- 绑定标签弹窗 -->
+        <el-dialog title="绑定标签到分类" :visible.sync="bindVisible" width="500px">
+            <p style="color:#666;margin-bottom:12px">为分类 <b>{{ bindForm.categoryName }}</b> 绑定标签，用于联动筛选。</p>
+            <el-select v-model="bindForm.tagIds" multiple placeholder="选择要绑定的标签" style="width:100%">
+                <el-option v-for="t in allTags" :key="t.id" :label="t.name" :value="t.id">
+                    <el-tag :color="t.color" effect="dark" size="mini" style="color:#fff">{{ t.name }}</el-tag>
+                </el-option>
+            </el-select>
+            <span slot="footer">
+                <el-button @click="bindVisible = false">取消</el-button>
+                <el-button type="primary" @click="doBind" :loading="binding">保存绑定</el-button>
+            </span>
+        </el-dialog>
+
+        <!-- 校验结果弹窗 -->
+        <el-dialog title="分类数据校验结果" :visible.sync="validateVisible" width="600px">
+            <div v-if="validateResult">
+                <el-alert :title="validateResult.valid ? '数据正常' : '发现问题'" :type="validateResult.valid ? 'success' : 'warning'"
+                    :closable="false" show-icon style="margin-bottom:16px"></el-alert>
+                <div v-if="validateResult.hasCircularReference" style="margin-bottom:12px">
+                    <h4 style="color:#f56c6c">循环引用：</h4>
+                    <p v-for="d in validateResult.circularDetails" :key="d" style="color:#f56c6c;font-size:13px">{{ d }}</p>
+                </div>
+                <div v-if="validateResult.invalidParentIds && validateResult.invalidParentIds.length > 0" style="margin-bottom:12px">
+                    <h4 style="color:#e6a23c">无效父节点：</h4>
+                    <p style="color:#e6a23c;font-size:13px">分类ID: {{ validateResult.invalidParentIds.join(', ') }}</p>
+                </div>
+                <div v-if="validateResult.orphanNodeIds && validateResult.orphanNodeIds.length > 0" style="margin-bottom:12px">
+                    <h4 style="color:#e6a23c">孤立节点：</h4>
+                    <p style="color:#e6a23c;font-size:13px">分类ID: {{ validateResult.orphanNodeIds.join(', ') }}</p>
+                </div>
+                <div v-if="validateResult.emptyCategoryIds && validateResult.emptyCategoryIds.length > 0" style="margin-bottom:12px">
+                    <h4 style="color:#909399">空分类（无文章）：</h4>
+                    <p style="color:#909399;font-size:13px">{{ validateResult.emptyCategoryIds.length }} 个空分类</p>
+                </div>
+            </div>
+            <span slot="footer">
+                <el-button @click="validateVisible = false">关闭</el-button>
+                <el-button v-if="validateResult && !validateResult.valid" type="primary" @click="repairOrphans(); validateVisible = false;">修复</el-button>
+            </span>
+        </el-dialog>
     </div>`,
     data() { return {
-        treeData: [], allCategories: [], dialogVisible: false, isEdit: false,
-        form: { name:'', parentId:null, sortOrder:0 }
+        treeData: [], allCategories: [], allTags: [],
+        treeLoading: false,
+        dialogVisible: false, isEdit: false,
+        form: { name:'', parentId:null, sortOrder:0 },
+
+        moveVisible: false, moving: false,
+        moveForm: { categoryId:null, name:'', newParentId:null, newSortOrder:0 },
+
+        bindVisible: false, binding: false,
+        bindForm: { categoryId:null, categoryName:'', tagIds:[] },
+
+        validateVisible: false, validateResult: null
     };},
     computed: {
+        enhancedFlatList() {
+            const flatten = (list, depth) => {
+                let result = [];
+                list.forEach(item => {
+                    result.push({ ...item, depth: depth, hasChildren: item.children && item.children.length > 0 });
+                    if (item.children && item.children.length) {
+                        result = result.concat(flatten(item.children, depth + 1));
+                    }
+                });
+                return result;
+            };
+            return flatten(this.treeData, 0);
+        },
         flatList() {
             const flatten = (list, level) => {
                 let result = [];
@@ -354,12 +472,26 @@ const CategoryManage = {
     mounted() { this.loadData(); },
     methods: {
         loadData() {
-            axios.get('/category/tree').then(r => this.treeData = r.data.data);
+            this.treeLoading = true;
+            // 加载增强树
+            axios.get('/category/enhanced/tree').then(r => {
+                if (r.data.code === 200 && r.data.data) this.treeData = r.data.data;
+                else {
+                    // 兼容旧接口
+                    axios.get('/category/tree').then(r2 => { this.treeData = r2.data.data || []; });
+                }
+            }).catch(() => {
+                axios.get('/category/tree').then(r2 => { this.treeData = r2.data.data || []; });
+            }).finally(() => this.treeLoading = false);
+
             axios.get('/category').then(r => this.allCategories = r.data.data);
+            axios.get('/tag').then(r => this.allTags = r.data.data);
         },
+
+        // 新增/编辑分类
         showDialog(row) {
             this.isEdit = !!row;
-            this.form = row ? { id:row.id, name:row.name, parentId:row.parentId||null, sortOrder:row.sortOrder }
+            this.form = row ? { id:row.id, name:row.name, parentId:row.parentId||null, sortOrder:row.sortOrder||0 }
                 : { name:'', parentId:null, sortOrder:0 };
             this.dialogVisible = true;
         },
@@ -369,49 +501,166 @@ const CategoryManage = {
             const req = this.isEdit ? axios.put('/category/'+this.form.id, data) : axios.post('/category', data);
             req.then(r => {
                 if (r.data.code === 200) { this.$message.success(r.data.message); this.dialogVisible = false; this.loadData(); }
+                else this.$message.error(r.data.message);
             });
         },
         doDelete(id) {
-            this.$confirm('确定删除该分类?', '提示', { type: 'warning' }).then(() => {
-                axios.delete('/category/' + id).then(r => { this.$message.success(r.data.message); this.loadData(); });
+            this.$confirm('确定删除该分类？子分类和文章不受影响', '提示', { type: 'warning' }).then(() => {
+                axios.delete('/category/'+id).then(r => { this.$message.success(r.data.message); this.loadData(); });
+            }).catch(() => {});
+        },
+
+        // 移动分类
+        showMoveDialog(row) {
+            this.moveForm = { categoryId:row.id, name:row.name, newParentId:row.parentId||null, newSortOrder:row.sortOrder||0 };
+            this.moveVisible = true;
+        },
+        doMove() {
+            this.moving = true;
+            axios.put('/category/enhanced/move', {
+                categoryId: this.moveForm.categoryId,
+                newParentId: this.moveForm.newParentId || 0,
+                newSortOrder: this.moveForm.newSortOrder
+            }).then(r => {
+                if (r.data.code === 200) { this.$message.success(r.data.message); this.moveVisible = false; this.loadData(); }
+                else this.$message.error(r.data.message);
+            }).finally(() => this.moving = false);
+        },
+
+        // 绑定标签
+        showBindDialog(row) {
+            this.bindForm = { categoryId:row.id, categoryName:row.name, tagIds: (row.boundTags || []).map(t => t.id) };
+            this.bindVisible = true;
+        },
+        doBind() {
+            this.binding = true;
+            axios.post('/category/enhanced/bind-tags', {
+                categoryId: this.bindForm.categoryId,
+                tagIds: this.bindForm.tagIds
+            }).then(r => {
+                if (r.data.code === 200) { this.$message.success(r.data.message); this.bindVisible = false; this.loadData(); }
+                else this.$message.error(r.data.message);
+            }).finally(() => this.binding = false);
+        },
+        unbindTag(categoryId, tagId) {
+            this.$confirm('确定解除该标签绑定？', '提示', { type: 'info' }).then(() => {
+                // 重新获取当前绑定并从列表中移除该标签
+                axios.get('/category/enhanced/'+categoryId+'/tags').then(r => {
+                    if (r.data.code === 200) {
+                        const newIds = r.data.data.filter(t => t.id !== tagId).map(t => t.id);
+                        axios.post('/category/enhanced/bind-tags', { categoryId, tagIds: newIds }).then(r2 => {
+                            if (r2.data.code === 200) { this.$message.success('已解绑'); this.loadData(); }
+                        });
+                    }
+                });
+            }).catch(() => {});
+        },
+
+        // 校验
+        showValidate() {
+            axios.get('/category/enhanced/validate').then(r => {
+                if (r.data.code === 200) { this.validateResult = r.data.data; this.validateVisible = true; }
+            });
+        },
+
+        // 修复孤立节点
+        repairOrphans() {
+            axios.post('/category/enhanced/repair-orphans').then(r => {
+                if (r.data.code === 200) { this.$message.success(r.data.message); this.loadData(); }
+            });
+        },
+
+        // 清理空分类
+        cleanEmpty() {
+            this.$confirm('将预览空分类列表，确定要查看吗？', '提示', { type: 'info' }).then(() => {
+                axios.post('/category/enhanced/clean-empty?dryRun=true').then(r => {
+                    if (r.data.code === 200) {
+                        const d = r.data.data;
+                        if (d.emptyCount === 0) {
+                            this.$message.success('没有发现空分类');
+                        } else {
+                            this.$confirm('发现 ' + d.emptyCount + ' 个空分类，确定删除？', '警告', { type: 'warning' }).then(() => {
+                                axios.post('/category/enhanced/clean-empty?dryRun=false').then(r2 => {
+                                    if (r2.data.code === 200) { this.$message.success('已清理空分类'); this.loadData(); }
+                                });
+                            }).catch(() => {});
+                        }
+                    }
+                });
             }).catch(() => {});
         }
     }
 };
 
-// -- 标签管理 --
+// -- 标签管理（增强版：标签组、批量操作、合并、智能推荐） --
 const TagManage = {
     template: `
-    <div class="card-box">
-        <div class="search-bar">
-            <el-button type="success" icon="el-icon-plus" @click="showDialog()">新增标签</el-button>
+    <div>
+        <!-- 标签组管理区域 -->
+        <div class="card-box" style="margin-bottom:20px">
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px">
+                <h3 style="font-size:16px;color:#333"><i class="el-icon-folder-opened"></i> 标签组</h3>
+                <el-button size="small" type="primary" icon="el-icon-plus" @click="showGroupDialog()">新增标签组</el-button>
+            </div>
+            <div v-if="tagGroups.length === 0" style="color:#999;text-align:center;padding:20px">暂无标签组</div>
+            <el-tag v-for="g in tagGroups" :key="g.id" :color="g.color" effect="plain" size="medium"
+                closable @close="deleteGroup(g.id)" @click.native="showGroupDialog(g)"
+                style="margin:4px;cursor:pointer;font-size:13px">
+                {{ g.name }} ({{ g.tags ? g.tags.length : 0 }})
+            </el-tag>
         </div>
-        <el-table :data="tableData" border stripe>
-            <el-table-column prop="id" label="ID" width="60"></el-table-column>
-            <el-table-column prop="name" label="标签名称" width="150">
-                <template slot-scope="s">
-                    <el-tag :color="s.row.color" effect="dark" size="small" style="color:#fff">{{ s.row.name }}</el-tag>
-                </template>
-            </el-table-column>
-            <el-table-column prop="color" label="颜色" width="120">
-                <template slot-scope="s"><span class="tag-dot" :style="{background:s.row.color||'#409eff'}"></span>{{ s.row.color||'默认' }}</template>
-            </el-table-column>
-            <el-table-column prop="articleCount" label="文章数" width="80"></el-table-column>
-            <el-table-column label="操作" width="180">
-                <template slot-scope="s">
-                    <el-button size="mini" type="primary" @click="showDialog(s.row)">编辑</el-button>
-                    <el-button size="mini" type="danger" @click="doDelete(s.row.id)">删除</el-button>
-                </template>
-            </el-table-column>
-        </el-table>
 
-        <el-dialog :title="isEdit ? '编辑标签' : '新增标签'" :visible.sync="dialogVisible" width="400px">
+        <!-- 标签列表区域 -->
+        <div class="card-box">
+            <div class="search-bar">
+                <el-button type="success" icon="el-icon-plus" @click="showDialog()">新增标签</el-button>
+                <el-button type="primary" icon="el-icon-document-add" @click="showBatchCreateDialog()">批量创建</el-button>
+                <el-button type="warning" icon="el-icon-connection" @click="showMergeDialog()" :disabled="!selectedIds.length || selectedIds.length < 2">合并标签</el-button>
+                <el-button type="danger" icon="el-icon-delete" @click="batchDelete" :disabled="!selectedIds.length">批量删除</el-button>
+                <el-button type="info" icon="el-icon-magic-stick" @click="showRecommendDialog()">智能推荐</el-button>
+            </div>
+            <el-table :data="tableData" border stripe @selection-change="onSelectionChange" ref="tagTable">
+                <el-table-column type="selection" width="45"></el-table-column>
+                <el-table-column prop="id" label="ID" width="60"></el-table-column>
+                <el-table-column prop="name" label="标签名称" width="150">
+                    <template slot-scope="s">
+                        <el-tag :color="s.row.color" effect="dark" size="small" style="color:#fff">{{ s.row.name }}</el-tag>
+                    </template>
+                </el-table-column>
+                <el-table-column prop="groupId" label="所属组" width="130">
+                    <template slot-scope="s">
+                        <el-tag v-if="s.row.groupId && getGroupName(s.row.groupId)" :color="getGroupColor(s.row.groupId)" effect="plain" size="mini">
+                            {{ getGroupName(s.row.groupId) }}
+                        </el-tag>
+                        <span v-else style="color:#ccc">未分组</span>
+                    </template>
+                </el-table-column>
+                <el-table-column prop="color" label="颜色" width="120">
+                    <template slot-scope="s"><span class="tag-dot" :style="{background:s.row.color||'#409eff'}"></span>{{ s.row.color||'默认' }}</template>
+                </el-table-column>
+                <el-table-column prop="articleCount" label="文章数" width="80"></el-table-column>
+                <el-table-column label="操作" min-width="180">
+                    <template slot-scope="s">
+                        <el-button size="mini" type="primary" @click="showDialog(s.row)">编辑</el-button>
+                        <el-button size="mini" type="danger" @click="doDelete(s.row.id)">删除</el-button>
+                    </template>
+                </el-table-column>
+            </el-table>
+        </div>
+
+        <!-- 新增/编辑标签弹窗 -->
+        <el-dialog :title="isEdit ? '编辑标签' : '新增标签'" :visible.sync="dialogVisible" width="450px">
             <el-form :model="form" ref="formRef" label-width="80px">
                 <el-form-item label="标签名称">
-                    <el-input v-model="form.name"></el-input>
+                    <el-input v-model="form.name" placeholder="请输入标签名称"></el-input>
                 </el-form-item>
                 <el-form-item label="颜色">
                     <el-color-picker v-model="form.color"></el-color-picker>
+                </el-form-item>
+                <el-form-item label="所属组">
+                    <el-select v-model="form.groupId" placeholder="选择标签组（可选）" clearable style="width:100%">
+                        <el-option v-for="g in tagGroups" :key="g.id" :label="g.name" :value="g.id"></el-option>
+                    </el-select>
                 </el-form-item>
             </el-form>
             <span slot="footer">
@@ -419,30 +668,249 @@ const TagManage = {
                 <el-button type="primary" @click="doSave">保存</el-button>
             </span>
         </el-dialog>
+
+        <!-- 批量创建弹窗 -->
+        <el-dialog title="批量创建标签" :visible.sync="batchCreateVisible" width="500px">
+            <el-form label-width="80px">
+                <el-form-item label="标签名称">
+                    <el-input v-model="batchCreateNames" type="textarea" :rows="4"
+                        placeholder="每行一个标签名称，或用逗号分隔"></el-input>
+                </el-form-item>
+                <el-form-item label="默认颜色">
+                    <el-color-picker v-model="batchCreateColor"></el-color-picker>
+                </el-form-item>
+                <el-form-item label="所属组">
+                    <el-select v-model="batchCreateGroupId" placeholder="选择标签组（可选）" clearable style="width:100%">
+                        <el-option v-for="g in tagGroups" :key="g.id" :label="g.name" :value="g.id"></el-option>
+                    </el-select>
+                </el-form-item>
+            </el-form>
+            <span slot="footer">
+                <el-button @click="batchCreateVisible = false">取消</el-button>
+                <el-button type="primary" @click="doBatchCreate" :loading="batchCreating">批量创建</el-button>
+            </span>
+        </el-dialog>
+
+        <!-- 合并标签弹窗 -->
+        <el-dialog title="合并标签" :visible.sync="mergeVisible" width="550px">
+            <div style="margin-bottom:16px">
+                <p style="color:#666;margin-bottom:8px">将选中的源标签合并到目标标签，源标签将被删除。</p>
+                <el-tag v-for="id in selectedIds" :key="id" effect="dark" size="small" style="margin:2px;color:#fff"
+                    :color="getTagColor(id)">{{ getTagName(id) }}</el-tag>
+                <span style="margin:0 8px;color:#e94560;font-weight:bold">→</span>
+                <el-select v-model="mergeTargetId" placeholder="请选择目标标签" style="width:200px">
+                    <el-option v-for="t in tableData" :key="t.id" :label="t.name" :value="t.id"
+                        :disabled="selectedIds.includes(t.id)"></el-option>
+                </el-select>
+            </div>
+            <div v-if="mergeCheckResult" style="background:#f5f7fa;padding:12px;border-radius:4px;margin-bottom:12px">
+                <div v-if="mergeCheckResult.canMerge" style="color:#67c23a">
+                    <i class="el-icon-success"></i> 可以合并，将影响 {{ mergeCheckResult.affectedArticleCount }} 篇文章
+                </div>
+                <div v-else>
+                    <p v-for="c in mergeCheckResult.conflicts" :key="c" style="color:#f56c6c"><i class="el-icon-error"></i> {{ c }}</p>
+                </div>
+                <p v-for="w in mergeCheckResult.warnings" :key="w" style="color:#e6a23c;font-size:12px"><i class="el-icon-warning"></i> {{ w }}</p>
+            </div>
+            <span slot="footer">
+                <el-button @click="mergeVisible = false">取消</el-button>
+                <el-button type="primary" @click="doMerge" :disabled="!mergeCheckResult || !mergeCheckResult.canMerge" :loading="merging">确认合并</el-button>
+            </span>
+        </el-dialog>
+
+        <!-- 智能推荐弹窗 -->
+        <el-dialog title="智能推荐标签" :visible.sync="recommendVisible" width="500px">
+            <el-form label-width="80px">
+                <el-form-item label="文章标题">
+                    <el-input v-model="recommendTitle" placeholder="输入文章标题用于推荐"></el-input>
+                </el-form-item>
+                <el-form-item label="文章内容">
+                    <el-input v-model="recommendContent" type="textarea" :rows="3" placeholder="输入文章内容/摘要用于推荐"></el-input>
+                </el-form-item>
+                <el-form-item label="已有标签">
+                    <el-select v-model="recommendExistingIds" multiple placeholder="选择已使用的标签" style="width:100%">
+                        <el-option v-for="t in tableData" :key="t.id" :label="t.name" :value="t.id"></el-option>
+                    </el-select>
+                </el-form-item>
+                <el-form-item>
+                    <el-button type="primary" @click="doRecommend" :loading="recommending">开始推荐</el-button>
+                </el-form-item>
+            </el-form>
+            <div v-if="recommendResults.length > 0" style="border-top:1px solid #ebeef5;padding-top:12px;margin-top:8px">
+                <p style="color:#666;margin-bottom:8px">推荐结果：</p>
+                <el-tag v-for="t in recommendResults" :key="t.id" :color="t.color" effect="dark"
+                    size="medium" style="margin:4px;cursor:pointer;color:#fff" @click.native="quickCreateFromRecommend(t)">
+                    {{ t.name }} <span style="opacity:0.7">({{ t.articleCount }}篇)</span>
+                </el-tag>
+            </div>
+        </el-dialog>
+
+        <!-- 标签组新增/编辑弹窗 -->
+        <el-dialog :title="groupIsEdit ? '编辑标签组' : '新增标签组'" :visible.sync="groupDialogVisible" width="400px">
+            <el-form :model="groupForm" ref="groupFormRef" label-width="80px">
+                <el-form-item label="组名称">
+                    <el-input v-model="groupForm.name" placeholder="请输入标签组名称"></el-input>
+                </el-form-item>
+                <el-form-item label="颜色">
+                    <el-color-picker v-model="groupForm.color"></el-color-picker>
+                </el-form-item>
+                <el-form-item label="排序">
+                    <el-input-number v-model="groupForm.sortOrder" :min="0"></el-input-number>
+                </el-form-item>
+            </el-form>
+            <span slot="footer">
+                <el-button @click="groupDialogVisible = false">取消</el-button>
+                <el-button type="primary" @click="doSaveGroup">保存</el-button>
+            </span>
+        </el-dialog>
     </div>`,
     data() { return {
-        tableData: [], dialogVisible: false, isEdit: false, form: { name:'', color:'#409eff' }
+        tableData: [], tagGroups: [], selectedIds: [],
+        dialogVisible: false, isEdit: false,
+        form: { name:'', color:'#409eff', groupId: null },
+
+        batchCreateVisible: false, batchCreateNames: '', batchCreateColor: '#409eff',
+        batchCreateGroupId: null, batchCreating: false,
+
+        mergeVisible: false, mergeTargetId: null, mergeCheckResult: null, merging: false,
+
+        recommendVisible: false, recommendTitle: '', recommendContent: '',
+        recommendExistingIds: [], recommendResults: [], recommending: false,
+
+        groupDialogVisible: false, groupIsEdit: false,
+        groupForm: { name:'', color:'#409eff', sortOrder: 0 }
     };},
-    mounted() { this.loadData(); },
+    mounted() { this.loadData(); this.loadGroups(); },
     methods: {
         loadData() { axios.get('/tag').then(r => this.tableData = r.data.data); },
+        loadGroups() { axios.get('/tag/enhanced/groups').then(r => this.tagGroups = r.data.data || []); },
+        onSelectionChange(rows) { this.selectedIds = rows.map(r => r.id); },
+
+        getGroupName(gid) { const g = this.tagGroups.find(x => x.id === gid); return g ? g.name : ''; },
+        getGroupColor(gid) { const g = this.tagGroups.find(x => x.id === gid); return g ? g.color : '#409eff'; },
+        getTagName(id) { const t = this.tableData.find(x => x.id === id); return t ? t.name : ''; },
+        getTagColor(id) { const t = this.tableData.find(x => x.id === id); return t ? t.color : '#409eff'; },
+
+        // 标签组 CRUD
+        showGroupDialog(row) {
+            this.groupIsEdit = !!row;
+            this.groupForm = row ? { id:row.id, name:row.name, color:row.color||'#409eff', sortOrder:row.sortOrder||0 }
+                : { name:'', color:'#409eff', sortOrder:0 };
+            this.groupDialogVisible = true;
+        },
+        doSaveGroup() {
+            if (!this.groupForm.name) { this.$message.warning('请输入组名称'); return; }
+            const req = this.groupIsEdit
+                ? axios.put('/tag/enhanced/groups/'+this.groupForm.id, this.groupForm)
+                : axios.post('/tag/enhanced/groups', this.groupForm);
+            req.then(r => {
+                if (r.data.code === 200) { this.$message.success(r.data.message); this.groupDialogVisible = false; this.loadGroups(); this.loadData(); }
+                else this.$message.error(r.data.message);
+            });
+        },
+        deleteGroup(id) {
+            this.$confirm('删除标签组后组内标签将变为未分组，确定删除？', '提示', { type: 'warning' }).then(() => {
+                axios.delete('/tag/enhanced/groups/'+id).then(r => {
+                    this.$message.success(r.data.message); this.loadGroups(); this.loadData();
+                });
+            }).catch(() => {});
+        },
+
+        // 单个标签 CRUD
         showDialog(row) {
             this.isEdit = !!row;
-            this.form = row ? { id:row.id, name:row.name, color:row.color||'#409eff' } : { name:'', color:'#409eff' };
+            this.form = row ? { id:row.id, name:row.name, color:row.color||'#409eff', groupId:row.groupId||null }
+                : { name:'', color:'#409eff', groupId:null };
             this.dialogVisible = true;
         },
         doSave() {
             if (!this.form.name) { this.$message.warning('请输入标签名称'); return; }
-            const req = this.isEdit ? axios.put('/tag/'+this.form.id, this.form) : axios.post('/tag', this.form);
+            const req = this.isEdit
+                ? axios.put('/tag/'+this.form.id, { name:this.form.name, color:this.form.color, groupId:this.form.groupId })
+                : axios.post('/tag', { name:this.form.name, color:this.form.color, groupId:this.form.groupId });
             req.then(r => {
                 if (r.data.code === 200) { this.$message.success(r.data.message); this.dialogVisible = false; this.loadData(); }
+                else this.$message.error(r.data.message);
             });
         },
         doDelete(id) {
             this.$confirm('确定删除该标签?', '提示', { type: 'warning' }).then(() => {
-                axios.delete('/tag/' + id).then(r => { this.$message.success(r.data.message); this.loadData(); });
+                axios.delete('/tag/'+id).then(r => { this.$message.success(r.data.message); this.loadData(); });
+            }).catch(() => {});
+        },
+
+        // 批量创建
+        showBatchCreateDialog() {
+            this.batchCreateNames = ''; this.batchCreateColor = '#409eff'; this.batchCreateGroupId = null;
+            this.batchCreateVisible = true;
+        },
+        doBatchCreate() {
+            if (!this.batchCreateNames.trim()) { this.$message.warning('请输入标签名称'); return; }
+            const names = this.batchCreateNames.split(/[,\n]/).map(s => s.trim()).filter(s => s);
+            this.batchCreating = true;
+            axios.post('/tag/enhanced/batch-create', { names, color: this.batchCreateColor, groupId: this.batchCreateGroupId })
+                .then(r => {
+                    if (r.data.code === 200) { this.$message.success(r.data.message); this.batchCreateVisible = false; this.loadData(); }
+                }).finally(() => this.batchCreating = false);
+        },
+
+        // 批量删除
+        batchDelete() {
+            this.$confirm('确定删除选中的 ' + this.selectedIds.length + ' 个标签?', '提示', { type: 'warning' }).then(() => {
+                axios.delete('/tag/enhanced/batch-delete', { data: { ids: this.selectedIds } }).then(r => {
+                    if (r.data.code === 200) {
+                        const d = r.data.data;
+                        this.$message.success('成功删除 ' + d.successCount + ' 个标签');
+                        this.loadData();
+                    }
+                });
+            }).catch(() => {});
+        },
+
+        // 合并标签
+        showMergeDialog() {
+            this.mergeTargetId = null; this.mergeCheckResult = null;
+            this.mergeVisible = true;
+        },
+        doMerge() {
+            if (!this.mergeTargetId) { this.$message.warning('请选择目标标签'); return; }
+            this.merging = true;
+            axios.post('/tag/enhanced/merge', { sourceTagIds: this.selectedIds, targetTagId: this.mergeTargetId })
+                .then(r => {
+                    if (r.data.code === 200) { this.$message.success(r.data.message); this.mergeVisible = false; this.loadData(); }
+                    else this.$message.error(r.data.message);
+                }).finally(() => this.merging = false);
+        },
+        checkMerge() {
+            if (!this.mergeTargetId) { this.mergeCheckResult = null; return; }
+            axios.post('/tag/enhanced/merge/check', { sourceTagIds: this.selectedIds, targetTagId: this.mergeTargetId })
+                .then(r => { if (r.data.code === 200) this.mergeCheckResult = r.data.data; });
+        },
+
+        // 智能推荐
+        showRecommendDialog() {
+            this.recommendTitle = ''; this.recommendContent = ''; this.recommendExistingIds = [];
+            this.recommendResults = []; this.recommendVisible = true;
+        },
+        doRecommend() {
+            this.recommending = true;
+            axios.post('/tag/enhanced/recommend', {
+                title: this.recommendTitle, content: this.recommendContent,
+                existingTagIds: this.recommendExistingIds, limit: 8
+            }).then(r => {
+                if (r.data.code === 200) this.recommendResults = r.data.data;
+            }).finally(() => this.recommending = false);
+        },
+        quickCreateFromRecommend(t) {
+            this.$confirm('确定快速创建标签 "' + t.name + '"？', '提示', { type: 'info' }).then(() => {
+                axios.post('/tag', { name: t.name, color: t.color }).then(r => {
+                    if (r.data.code === 200) { this.$message.success('创建成功'); this.loadData(); }
+                });
             }).catch(() => {});
         }
+    },
+    watch: {
+        mergeTargetId() { this.checkMerge(); }
     }
 };
 
@@ -506,9 +974,12 @@ const ArticleManage = {
                     </el-select>
                 </el-form-item>
                 <el-form-item label="标签">
-                    <el-select v-model="articleForm.tagIds" multiple placeholder="选择标签" style="width:100%">
-                        <el-option v-for="t in allTags" :key="t.id" :label="t.name" :value="t.id"></el-option>
-                    </el-select>
+                    <div style="display:flex;gap:8px;width:100%">
+                        <el-select v-model="articleForm.tagIds" multiple placeholder="选择标签" style="flex:1">
+                            <el-option v-for="t in allTags" :key="t.id" :label="t.name" :value="t.id"></el-option>
+                        </el-select>
+                        <el-button size="small" type="info" icon="el-icon-magic-stick" @click="showArticleTagRecommend()">智能推荐</el-button>
+                    </div>
                 </el-form-item>
                 <el-form-item label="摘要">
                     <el-input v-model="articleForm.summary" type="textarea" :rows="2" placeholder="文章摘要"></el-input>
@@ -545,7 +1016,8 @@ const ArticleManage = {
         filterCategoryId: null, filterStatus: null,
         categories: [], allTags: [],
         editorVisible: false, isEdit: false, saving: false,
-        articleForm: { title:'', content:'', summary:'', coverImage:'', categoryId:null, tagIds:[], status:'DRAFT', isTop:false }
+        articleForm: { title:'', content:'', summary:'', coverImage:'', categoryId:null, tagIds:[], status:'DRAFT', isTop:false },
+        articleRecommendVisible: false, articleRecommendResults: [], articleRecommending: false
     };},
     mounted() {
         this.loadData();
@@ -596,6 +1068,40 @@ const ArticleManage = {
             this.$confirm('确定删除该文章?', '提示', { type: 'warning' }).then(() => {
                 axios.delete('/article/'+id).then(r => { this.$message.success(r.data.message); this.loadData(); });
             }).catch(() => {});
+        },
+        // 文章标签智能推荐
+        showArticleTagRecommend() {
+            this.articleRecommendResults = [];
+            this.articleRecommending = true;
+            axios.post('/tag/enhanced/recommend', {
+                title: this.articleForm.title,
+                content: this.articleForm.content,
+                existingTagIds: this.articleForm.tagIds || [],
+                limit: 5
+            }).then(r => {
+                if (r.data.code === 200) {
+                    this.articleRecommendResults = r.data.data;
+                    if (this.articleRecommendResults.length === 0) {
+                        this.$message.info('暂无推荐标签');
+                    } else {
+                        this.$confirm(
+                            '推荐以下标签：<br>' +
+                            this.articleRecommendResults.map(t =>
+                                '<span style="background:'+t.color+';color:#fff;padding:2px 8px;border-radius:3px;margin:2px">'+t.name+'</span>'
+                            ).join(' ') +
+                            '<br>是否添加到已选标签？',
+                            '智能推荐', { dangerouslyUseHTMLString: true, confirmButtonText: '添加', cancelButtonText: '取消' }
+                        ).then(() => {
+                            this.articleRecommendResults.forEach(t => {
+                                if (!this.articleForm.tagIds.includes(t.id)) {
+                                    this.articleForm.tagIds.push(t.id);
+                                }
+                            });
+                            this.$message.success('已添加推荐标签');
+                        }).catch(() => {});
+                    }
+                }
+            }).finally(() => this.articleRecommending = false);
         },
         formatDate(d) { return d ? d.replace('T',' ').substring(0,19) : ''; }
     }

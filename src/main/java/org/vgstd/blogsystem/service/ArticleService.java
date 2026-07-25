@@ -114,6 +114,14 @@ public class ArticleService {
         return getById(saved.getId());
     }
 
+    @Transactional
+    public void incrementViewCount(Long id) {
+        articleRepository.findById(id).ifPresent(article -> {
+            article.setViewCount(article.getViewCount() + 1);
+            articleRepository.save(article);
+        });
+    }
+
     private void saveArticleTags(Long articleId, List<Long> tagIds) {
         articleTagRepository.deleteByArticleId(articleId);
         if (tagIds != null) {

@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>个人博客 - 探索技术与生活</title>
+    <link rel="stylesheet" href="https://unpkg.com/element-ui/lib/theme-chalk/index.css">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; background: #f5f6f8; color: #333; }
+
+        /* 顶部导航 */
+        .blog-header {
+            background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,0.06); position: sticky; top: 0; z-index: 100;
+        }
+        .header-inner {
+            max-width: 1200px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between;
+            padding: 0 20px; height: 60px;
+        }
+        .blog-logo { font-size: 22px; font-weight: 700; color: #e94560; letter-spacing: 1px; cursor: pointer; }
+        .blog-logo span { color: #1a1a2e; }
+        .header-nav { display: flex; gap: 24px; }
+        .header-nav a {
+            font-size: 14px; color: #555; text-decoration: none; cursor: pointer;
+            transition: color 0.2s; padding: 4px 0; border-bottom: 2px solid transparent;
+        }
+        .header-nav a:hover, .header-nav a.active { color: #e94560; border-bottom-color: #e94560; }
+        .header-search { display: flex; align-items: center; gap: 8px; }
+        .header-search input {
+            border: 1px solid #e0e0e0; border-radius: 20px; padding: 6px 16px; font-size: 13px;
+            outline: none; width: 180px; transition: border-color 0.2s;
+        }
+        .header-search input:focus { border-color: #e94560; }
+
+        /* 主布局 */
+        .blog-main { max-width: 1200px; margin: 0 auto; padding: 24px 20px; display: flex; gap: 24px; min-height: calc(100vh - 120px); }
+
+        /* 文章列表区 */
+        .article-list-area { flex: 1; min-width: 0; }
+
+        /* 筛选栏 */
+        .filter-bar {
+            background: #fff; border-radius: 8px; padding: 16px 20px; margin-bottom: 16px;
+            display: flex; align-items: center; gap: 16px; flex-wrap: wrap; box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+        }
+        .filter-bar .el-radio-group { display: flex; flex-wrap: wrap; }
+        .filter-bar .el-radio-button__inner { font-size: 12px; padding: 6px 14px; }
+
+        /* 文章卡片 */
+        .article-card {
+            background: #fff; border-radius: 8px; padding: 24px; margin-bottom: 16px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.04); transition: box-shadow 0.3s; cursor: pointer;
+        }
+        .article-card:hover { box-shadow: 0 4px 16px rgba(0,0,0,0.08); }
+        .article-card-top { border-left: 3px solid #e94560; }
+        .article-card-header { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 12px; }
+        .article-title { font-size: 18px; font-weight: 600; color: #1a1a2e; line-height: 1.4; flex: 1; }
+        .article-title:hover { color: #e94560; }
+        .article-cover {
+            width: 160px; height: 100px; border-radius: 6px; object-fit: cover; margin-left: 16px; flex-shrink: 0;
+        }
+        .article-summary { font-size: 14px; color: #666; line-height: 1.7; margin-bottom: 14px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+        .article-meta { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; font-size: 12px; color: #999; }
+        .article-meta span { display: flex; align-items: center; gap: 4px; }
+        .article-meta i { font-size: 13px; }
+        .article-tags { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+
+        .empty-state { text-align: center; padding: 80px 0; color: #ccc; }
+        .empty-state i { font-size: 48px; margin-bottom: 16px; }
+        .empty-state p { font-size: 14px; }
+
+        /* 侧边栏 */
+        .blog-sidebar { width: 300px; flex-shrink: 0; }
+        .sidebar-card {
+            background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 16px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+        }
+        .sidebar-card h3 { font-size: 15px; font-weight: 600; color: #1a1a2e; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid #f0f0f0; }
+        .category-item {
+            display: flex; align-items: center; justify-content: space-between; padding: 8px 12px;
+            border-radius: 4px; cursor: pointer; font-size: 14px; color: #555; transition: all 0.2s;
+        }
+        .category-item:hover { background: #fdf0f2; color: #e94560; }
+        .category-item.active { background: #e94560; color: #fff; font-weight: 500; }
+        .category-count { font-size: 12px; color: #999; background: #f0f0f0; padding: 1px 8px; border-radius: 10px; }
+        .category-item.active .category-count { background: rgba(255,255,255,0.3); color: #fff; }
+
+        .tag-cloud { display: flex; flex-wrap: wrap; gap: 8px; }
+
+        /* 分页 */
+        .blog-pagination { text-align: center; padding: 20px 0; }
+
+        /* 页脚 */
+        .blog-footer {
+            text-align: center; padding: 20px; font-size: 12px; color: #bbb; border-top: 1px solid #eee;
+            background: #fff;
+        }
+        .blog-footer a { color: #e94560; text-decoration: none; }
+
+        /* 文章详情页 */
+        .article-detail { background: #fff; border-radius: 8px; padding: 36px; box-shadow: 0 1px 3px rgba(0,0,0,0.04); }
+        .article-detail h1 { font-size: 26px; font-weight: 700; color: #1a1a2e; margin-bottom: 16px; line-height: 1.4; }
+        .detail-meta { display: flex; gap: 20px; font-size: 13px; color: #999; margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid #f0f0f0; }
+        .detail-cover { width: 100%; max-height: 400px; object-fit: cover; border-radius: 8px; margin-bottom: 24px; }
+        .detail-content { font-size: 15px; line-height: 1.9; color: #444; white-space: pre-wrap; word-break: break-word; }
+        .detail-tags { display: flex; gap: 8px; margin-top: 24px; padding-top: 16px; border-top: 1px solid #f0f0f0; }
+
+        /* 评论区 */
+        .comment-section { margin-top: 32px; }
+        .comment-section h3 { font-size: 16px; margin-bottom: 16px; color: #1a1a2e; }
+        .comment-input-area { display: flex; gap: 12px; margin-bottom: 24px; }
+        .comment-input-area textarea {
+            flex: 1; border: 1px solid #e0e0e0; border-radius: 6px; padding: 10px 14px; font-size: 14px;
+            resize: vertical; min-height: 60px; outline: none; font-family: inherit;
+        }
+        .comment-input-area textarea:focus { border-color: #e94560; }
+
+        .comment-item {
+            padding: 16px 0; border-bottom: 1px solid #f5f5f5;
+        }
+        .comment-item.reply { margin-left: 48px; border-left: 2px solid #f0f0f0; padding-left: 16px; border-bottom: none; padding-bottom: 8px; }
+        .comment-header { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+        .comment-avatar {
+            width: 36px; height: 36px; border-radius: 50%; background: linear-gradient(135deg, #e94560, #0f3460);
+            color: #fff; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 600;
+        }
+        .comment-name { font-size: 14px; font-weight: 500; color: #333; }
+        .comment-time { font-size: 12px; color: #bbb; margin-left: auto; }
+        .comment-content { font-size: 14px; color: #555; line-height: 1.6; margin: 6px 0; }
+        .comment-actions { font-size: 12px; color: #999; margin-top: 4px; }
+        .comment-actions span { cursor: pointer; margin-right: 12px; }
+        .comment-actions span:hover { color: #e94560; }
+
+        /* 回到顶部 */
+        .back-top-btn {
+            position: fixed; bottom: 40px; right: 40px; width: 40px; height: 40px; border-radius: 50%;
+            background: #e94560; color: #fff; border: none; cursor: pointer; font-size: 18px;
+            box-shadow: 0 2px 12px rgba(233,69,96,0.4); transition: opacity 0.3s; z-index: 99;
+        }
+
+        /* 响应式 */
+        @media (max-width: 768px) {
+            .blog-main { flex-direction: column; }
+            .blog-sidebar { width: 100%; }
+            .article-cover { width: 100px; height: 66px; }
+            .header-nav { display: none; }
+            .comment-item.reply { margin-left: 24px; }
+        }
+    </style>
+</head>
+<body>
+<div id="blog-app">
+    <!-- 顶部导航 -->
+    <header class="blog-header">
+        <div class="header-inner">
+            <div class="blog-logo" @click="goHome">BLOG<span>STATION</span></div>
+            <div class="header-nav">
+                <a :class="{ active: currentPage === 'home' }" @click="goHome">首页</a>
+                <a :class="{ active: currentPage === 'home' && activeCategoryId }" @click="goHome(); activeCategoryId = null">全部文章</a>
+            </div>
+            <div class="header-search">
+                <input v-model="keyword" placeholder="搜索文章..." @keyup.enter="searchArticles">
+                <el-button size="small" type="danger" icon="el-icon-search" circle @click="searchArticles"></el-button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 文章列表页 -->
+    <div v-if="currentPage === 'home'" class="blog-main">
+        <!-- 文章列表 -->
+        <div class="article-list-area">
+            <!-- 筛选栏 -->
+            <div class="filter-bar">
+                <span style="font-size:13px;color:#999;margin-right:4px">分类：</span>
+                <el-radio-group v-model="activeCategoryId" size="small" @change="onCategoryChange">
+                    <el-radio-button :label="null">全部</el-radio-button>
+                    <el-radio-button v-for="c in categories" :key="c.id" :label="c.id">{{ c.name }}</el-radio-button>
+                </el-radio-group>
+            </div>
+
+            <!-- 文章卡片列表 -->
+            <div v-if="articles.length > 0">
+                <div v-for="article in articles" :key="article.id"
+                     class="article-card" :class="{ 'article-card-top': article.isTop }"
+                     @click="viewArticle(article.id)">
+                    <div class="article-card-header">
+                        <div style="flex:1">
+                            <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
+                                <el-tag v-if="article.isTop" size="mini" type="danger">置顶</el-tag>
+                                <el-tag v-if="article.categoryName" size="mini" effect="plain">{{ article.categoryName }}</el-tag>
+                            </div>
+                            <div class="article-title">{{ article.title }}</div>
+                        </div>
+                        <img v-if="article.coverImage" :src="article.coverImage" class="article-cover" alt="封面">
+                    </div>
+                    <div class="article-summary" v-if="article.summary">{{ article.summary }}</div>
+                    <div class="article-meta">
+                        <span><i class="el-icon-user"></i> {{ article.authorName || '管理员' }}</span>
+                        <span><i class="el-icon-time"></i> {{ formatDate(article.createTime) }}</span>
+                        <span><i class="el-icon-view"></i> {{ article.viewCount }} 阅读</span>
+                        <span><i class="el-icon-chat-line-square"></i> {{ article.commentCount }} 评论</span>
+                    </div>
+                    <div class="article-tags" v-if="article.tags && article.tags.length">
+                        <el-tag v-for="t in article.tags" :key="t.id" :color="t.color" effect="dark" size="mini" style="color:#fff;cursor:pointer" @click.stop="onTagClick(t.id)">{{ t.name }}</el-tag>
+                    </div>
+                </div>
+            </div>
+            <div v-else class="empty-state">
+                <i class="el-icon-document"></i>
+                <p>暂无文章</p>
+            </div>
+
+            <!-- 分页 -->
+            <div class="blog-pagination" v-if="total > size">
+                <el-pagination background layout="prev, pager, next" :total="total" :page-size="size"
+                    :current-page.sync="page" @current-change="loadArticles"></el-pagination>
+            </div>
+        </div>
+
+        <!-- 侧边栏 -->
+        <aside class="blog-sidebar">
+            <!-- 分类 -->
+            <div class="sidebar-card">
+                <h3><i class="el-icon-folder-opened" style="color:#e6a23c;margin-right:6px"></i>文章分类</h3>
+                <div v-for="c in categories" :key="c.id"
+                     class="category-item" :class="{ active: activeCategoryId === c.id }"
+                     @click="activeCategoryId = (activeCategoryId === c.id ? null : c.id); onCategoryChange()">
+                    <span>{{ c.name }}</span>
+                    <span class="category-count">{{ c.articleCount || 0 }}</span>
+                </div>
+                <div v-if="categories.length === 0" style="text-align:center;color:#ccc;padding:12px;font-size:13px">暂无分类</div>
+            </div>
+
+            <!-- 标签云 -->
+            <div class="sidebar-card">
+                <h3><i class="el-icon-collection-tag" style="color:#67c23a;margin-right:6px"></i>标签云</h3>
+                <div class="tag-cloud">
+                    <el-tag v-for="t in allTags" :key="t.id" :color="t.color" effect="dark"
+                        size="medium" style="color:#fff;cursor:pointer;margin:3px"
+                        @click="onTagClick(t.id)">
+                        {{ t.name }} <span style="opacity:0.7">({{ t.articleCount || 0 }})</span>
+                    </el-tag>
+                </div>
+                <div v-if="allTags.length === 0" style="text-align:center;color:#ccc;padding:12px;font-size:13px">暂无标签</div>
+            </div>
+
+            <!-- 友情链接 -->
+            <div class="sidebar-card" v-if="friendLinks.length > 0">
+                <h3><i class="el-icon-link" style="color:#409eff;margin-right:6px"></i>友情链接</h3>
+                <div v-for="link in friendLinks" :key="link.id" style="padding:6px 0">
+                    <a :href="link.url" target="_blank" style="font-size:13px;color:#555;text-decoration:none;display:flex;align-items:center;gap:8px">
+                        <img v-if="link.logo" :src="link.logo" style="width:20px;height:20px;border-radius:50%">
+                        {{ link.name }}
+                    </a>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <!-- 文章详情页 -->
+    <div v-if="currentPage === 'detail'" class="blog-main">
+        <div style="flex:1">
+            <div class="article-detail" v-loading="detailLoading">
+                <el-button type="text" icon="el-icon-back" @click="goHome" style="margin-bottom:16px;font-size:14px">返回文章列表</el-button>
+                <h1>{{ detail.title }}</h1>
+                <div class="detail-meta">
+                    <span><i class="el-icon-user"></i> {{ detail.authorName || '管理员' }}</span>
+                    <span><i class="el-icon-time"></i> {{ formatDate(detail.createTime) }}</span>
+                    <span><i class="el-icon-view"></i> {{ detail.viewCount }} 阅读</span>
+                    <span><i class="el-icon-folder"></i> {{ detail.categoryName || '未分类' }}</span>
+                </div>
+                <img v-if="detail.coverImage" :src="detail.coverImage" class="detail-cover" alt="封面">
+                <div class="detail-content">{{ detail.content }}</div>
+                <div class="detail-tags" v-if="detail.tags && detail.tags.length">
+                    <el-tag v-for="t in detail.tags" :key="t.id" :color="t.color" effect="dark" size="small" style="color:#fff;cursor:pointer" @click="onTagClick(t.id)">{{ t.name }}</el-tag>
+                </div>
+            </div>
+
+            <!-- 评论区 -->
+            <div class="comment-section" style="background:#fff;border-radius:8px;padding:24px;margin-top:16px;box-shadow: 0 1px 3px rgba(0,0,0,0.04);">
+                <h3>评论 ({{ comments.length }})</h3>
+
+                <!-- 评论输入 -->
+                <div class="comment-input-area">
+                    <div class="comment-avatar">{{ commentForm.username ? commentForm.username.charAt(0).toUpperCase() : 'U' }}</div>
+                    <div style="flex:1">
+                        <div style="display:flex;gap:8px;margin-bottom:8px">
+                            <input v-model="commentForm.username" placeholder="昵称" style="flex:1;border:1px solid #e0e0e0;border-radius:6px;padding:6px 12px;font-size:13px;outline:none">
+                            <input v-model="commentForm.email" placeholder="邮箱(选填)" style="flex:1;border:1px solid #e0e0e0;border-radius:6px;padding:6px 12px;font-size:13px;outline:none">
+                        </div>
+                        <textarea v-model="commentForm.content" placeholder="写下你的评论..."></textarea>
+                        <div style="text-align:right;margin-top:8px">
+                            <el-button type="danger" size="small" @click="submitComment" :loading="commentSubmitting" :disabled="!commentForm.content">发表评论</el-button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 评论列表 -->
+                <div v-if="comments.length > 0">
+                    <div v-for="c in comments" :key="c.id" class="comment-item">
+                        <div class="comment-header">
+                            <div class="comment-avatar">{{ c.username ? c.username.charAt(0).toUpperCase() : '?' }}</div>
+                            <span class="comment-name">{{ c.username || '匿名用户' }}</span>
+                            <span class="comment-time">{{ formatDate(c.createTime) }}</span>
+                        </div>
+                        <div class="comment-content">{{ c.content }}</div>
+                        <div class="comment-actions">
+                            <span @click="replyTo(c)"><i class="el-icon-chat-line-square"></i> 回复</span>
+                        </div>
+
+                        <!-- 子评论（回复） -->
+                        <div v-if="c.children && c.children.length">
+                            <div v-for="child in c.children" :key="child.id" class="comment-item reply">
+                                <div class="comment-header">
+                                    <div class="comment-avatar" style="width:28px;height:28px;font-size:12px">{{ child.username ? child.username.charAt(0).toUpperCase() : '?' }}</div>
+                                    <span class="comment-name">{{ child.username || '匿名用户' }}</span>
+                                    <span v-if="child.replyToUsername" style="font-size:12px;color:#e94560">@{{ child.replyToUsername }}</span>
+                                    <span class="comment-time">{{ formatDate(child.createTime) }}</span>
+                                </div>
+                                <div class="comment-content">{{ child.content }}</div>
+                                <div class="comment-actions">
+                                    <span @click="replyTo(c, child)"><i class="el-icon-chat-line-square"></i> 回复</span>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div v-else style="text-align:center;color:#ccc;padding:40px 0;font-size:14px">
+                    <i class="el-icon-chat-line-square" style="font-size:36px;display:block;margin-bottom:8px"></i>
+                    暂无评论，来说两句吧
+                </div>
+            </div>
+        </div>
+
+        <!-- 详情页侧边栏 -->
+        <aside class="blog-sidebar">
+            <div class="sidebar-card">
+                <h3>作者信息</h3>
+                <div style="text-align:center;padding:8px 0">
+                    <div style="width:60px;height:60px;border-radius:50%;background:linear-gradient(135deg,#e94560,#0f3460);color:#fff;display:flex;align-items:center;justify-content:center;font-size:24px;font-weight:600;margin:0 auto 8px">{{ detail.authorName ? detail.authorName.charAt(0).toUpperCase() : 'A' }}</div>
+                    <p style="font-size:15px;font-weight:500">{{ detail.authorName || '管理员' }}</p>
+                </div>
+            </div>
+            <div class="sidebar-card">
+                <h3>热门标签</h3>
+                <div class="tag-cloud">
+                    <el-tag v-for="t in allTags" :key="t.id" :color="t.color" effect="dark"
+                        size="small" style="color:#fff;cursor:pointer;margin:3px"
+                        @click="onTagClick(t.id)">
+                        {{ t.name }}
+                    </el-tag>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <!-- 页脚 -->
+    <footer class="blog-footer">
+        <p>&copy; 2026 BlogStation. Powered by <a href="#">Spring Boot + Vue.js</a></p>
+    </footer>
+
+    <!-- 回到顶部 -->
+    <button class="back-top-btn" v-show="showBackTop" @click="scrollToTop"><i class="el-icon-top"></i></button>
+</div>
+
+<script src="https://unpkg.com/vue@2.7.14/dist/vue.js"></script>
+<script src="https://unpkg.com/axios@1.1.2/dist/axios.min.js"></script>
+<script src="https://unpkg.com/element-ui@2.15.14/lib/index.js"></script>
+
+<script>
+axios.defaults.baseURL = '/api';
+
+new Vue({
+    el: '#blog-app',
+    data: {
+        currentPage: 'home',       // 'home' | 'detail'
+        keyword: '',
+        activeCategoryId: null,
+        activeTagId: null,
+
+        // 文章列表
+        articles: [],
+        page: 1, size: 10, total: 0,
+
+        // 分类 / 标签 / 友链
+        categories: [],
+        allTags: [],
+        friendLinks: [],
+
+        // 文章详情
+        detail: {},
+        detailLoading: false,
+
+        // 评论
+        comments: [],
+        commentForm: { username: '', email: '', content: '' },
+        commentSubmitting: false,
+        replyTarget: null,  // 回复目标
+
+        showBackTop: false
+    },
+    created() {
+        this.loadCategories();
+        this.loadTags();
+        this.loadFriendLinks();
+        this.loadArticles();
+        window.addEventListener('scroll', this.onScroll);
+    },
+    beforeDestroy() {
+        window.removeEventListener('scroll', this.onScroll);
+    },
+    methods: {
+        // ===== 导航 =====
+        goHome() {
+            this.currentPage = 'home';
+            this.loadArticles();
+        },
+        viewArticle(id) {
+            this.detailLoading = true;
+            this.currentPage = 'detail';
+            this.comments = [];
+            this.replyTarget = null;
+            // 加载文章详情
+            axios.get('/article/' + id).then(r => {
+                if (r.data.code === 200) {
+                    this.detail = r.data.data;
+                    this.loadComments(id);
+                }
+            }).finally(() => this.detailLoading = false);
+            // 滚动到顶部
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        },
+
+        // ===== 文章列表 =====
+        loadArticles() {
+            const params = {
+                page: this.page, size: this.size,
+                keyword: this.keyword || undefined,
+                categoryId: this.activeCategoryId || undefined,
+                status: 'PUBLISHED',
+                tagId: this.activeTagId || undefined
+            };
+            axios.get('/article', { params }).then(r => {
+                if (r.data.code === 200) {
+                    this.articles = r.data.data.list;
+                    this.total = r.data.data.total;
+                }
+            });
+        },
+        searchArticles() {
+            this.page = 1;
+            this.activeTagId = null;
+            this.loadArticles();
+        },
+        onCategoryChange() {
+            this.page = 1;
+            this.activeTagId = null;
+            this.loadArticles();
+        },
+        onTagClick(tagId) {
+            this.activeTagId = this.activeTagId === tagId ? null : tagId;
+            this.activeCategoryId = null;
+            this.page = 1;
+            this.loadArticles();
+        },
+
+        // ===== 分类 / 标签 / 友链 =====
+        loadCategories() {
+            axios.get('/category').then(r => {
+                if (r.data.code === 200) this.categories = r.data.data;
+            });
+        },
+        loadTags() {
+            axios.get('/tag').then(r => {
+                if (r.data.code === 200) this.allTags = r.data.data;
+            });
+        },
+        loadFriendLinks() {
+            axios.get('/friend-link/all').then(r => {
+                if (r.data.code === 200) {
+                    this.friendLinks = (r.data.data || []).filter(l => l.status === 'ACTIVE');
+                }
+            });
+        },
+
+        // ===== 评论 =====
+        loadComments(articleId) {
+            axios.get('/comment', { params: { articleId, status: 'APPROVED', size: 50 } }).then(r => {
+                if (r.data.code === 200) this.comments = r.data.data.list || [];
+            });
+        },
+        replyTo(parentComment, childComment) {
+            this.replyTarget = { parentId: parentComment.id, username: childComment ? childComment.username : parentComment.username };
+            this.commentForm.content = '@' + this.replyTarget.username + ' ';
+            // 滚动到输入区
+            document.querySelector('.comment-input-area textarea').focus();
+        },
+        submitComment() {
+            if (!this.commentForm.username.trim()) {
+                this.$message.warning('请输入昵称');
+                return;
+            }
+            if (!this.commentForm.content.trim()) {
+                this.$message.warning('请输入评论内容');
+                return;
+            }
+            this.commentSubmitting = true;
+            const data = {
+                articleId: this.detail.id,
+                username: this.commentForm.username,
+                content: this.commentForm.content,
+                status: 'PENDING'
+            };
+            if (this.replyTarget) {
+                data.parentId = this.replyTarget.parentId;
+                data.replyToUsername = this.replyTarget.username;
+            }
+            axios.post('/comment', data).then(r => {
+                if (r.data.code === 200) {
+                    this.$message.success('评论成功，等待审核');
+                    this.commentForm = { username: this.commentForm.username, email: '', content: '' };
+                    this.replyTarget = null;
+                    this.loadComments(this.detail.id);
+                }
+            }).finally(() => this.commentSubmitting = false);
+        },
+
+        // ===== 工具 =====
+        formatDate(d) {
+            if (!d) return '';
+            return d.replace('T', ' ').substring(0, 19);
+        },
+        onScroll() {
+            this.showBackTop = window.scrollY > 400;
+        },
+        scrollToTop() {
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+    }
+});
+</script>
+</body>
+</html>

@@ -41,7 +41,11 @@ public class ArticleController {
 
     @GetMapping("/{id}")
     public Result<Article> getById(@PathVariable Long id) {
-        return Result.success(articleService.getById(id));
+        Article article = articleService.getById(id);
+        if (article != null) {
+            articleService.incrementViewCount(id);
+        }
+        return Result.success(article);
     }
 
     @PostMapping

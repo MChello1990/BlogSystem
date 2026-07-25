@@ -23,4 +23,7 @@ public class Tag {
 
     @Column(name = "article_count")
     private Integer articleCount = 0;
+
+    @Column(name = "group_id")
+    private Long groupId;
 }
