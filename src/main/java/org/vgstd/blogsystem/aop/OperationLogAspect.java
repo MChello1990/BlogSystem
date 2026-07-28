@@ -25,19 +25,24 @@ public class OperationLogAspect {
         long startTime = System.currentTimeMillis();
         Object result = null;
         String status = "SUCCESS";
+        String errorMessage = null;
         try {
             result = joinPoint.proceed();
             return result;
         } catch (Throwable e) {
             status = "FAIL";
+            errorMessage = e.getClass().getSimpleName() + ": " + e.getMessage();
+            if (errorMessage.length() > 1000) {
+                errorMessage = errorMessage.substring(0, 1000);
+            }
             throw e;
         } finally {
             long executionTime = System.currentTimeMillis() - startTime;
-            saveLog(joinPoint, logOperation, status, executionTime);
+            saveLog(joinPoint, logOperation, status, executionTime, errorMessage);
         }
     }
 
-    private void saveLog(ProceedingJoinPoint joinPoint, LogOperation logOperation, String status, long executionTime) {
+    private void saveLog(ProceedingJoinPoint joinPoint, LogOperation logOperation, String status, long executionTime, String errorMessage) {
         try {
             RequestAttributes ra = RequestContextHolder.getRequestAttributes();
             if (ra == null) return;
@@ -62,6 +67,7 @@ public class OperationLogAspect {
 
             log.setExecutionTime(executionTime);
             log.setStatus(status);
+            log.setErrorMessage(errorMessage);
             log.setCreateTime(LocalDateTime.now());
 
             operationLogService.save(log);

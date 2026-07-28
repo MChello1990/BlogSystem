@@ -17,6 +17,21 @@ public class UserController {
         this.userService = userService;
     }
 
+    @PostMapping("/register")
+    public Result<User> register(@RequestBody User user) {
+        if (user.getUsername() == null || user.getUsername().isEmpty()) {
+            return Result.error("用户名不能为空");
+        }
+        if (user.getPassword() == null || user.getPassword().isEmpty()) {
+            return Result.error("密码不能为空");
+        }
+        User registered = userService.register(user);
+        if (registered != null) {
+            return Result.success("注册成功", registered);
+        }
+        return Result.error("用户名已存在");
+    }
+
     @PostMapping("/login")
     public Result<User> login(@RequestBody User user) {
         User loginUser = userService.login(user.getUsername(), user.getPassword());
@@ -69,5 +84,20 @@ public class UserController {
     public Result<Void> delete(@PathVariable Long id) {
         userService.delete(id);
         return Result.success("删除成功", null);
+    }
+
+    @PutMapping("/batch-status")
+    @LogOperation(module = "用户管理", action = "编辑", description = "批量修改用户状态")
+    public Result<Void> batchStatus(@RequestBody org.vgstd.blogsystem.dto.BatchOperationRequest request,
+                                    @RequestParam String status) {
+        userService.batchUpdateStatus(request.getIds(), status);
+        return Result.success("批量更新成功", null);
+    }
+
+    @DeleteMapping("/batch")
+    @LogOperation(module = "用户管理", action = "删除", description = "批量删除用户")
+    public Result<Void> batchDelete(@RequestBody org.vgstd.blogsystem.dto.BatchOperationRequest request) {
+        userService.batchDelete(request.getIds());
+        return Result.success("批量删除成功", null);
     }
 }

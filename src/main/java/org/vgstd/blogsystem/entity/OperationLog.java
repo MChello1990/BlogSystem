@@ -42,6 +42,9 @@ public class OperationLog {
     @Column(name = "execution_time")
     private Long executionTime;
 
+    @Column(name = "error_message", columnDefinition = "TEXT")
+    private String errorMessage;
+
     @Column(length = 20)
     private String status = "SUCCESS"; // SUCCESS, FAIL
 

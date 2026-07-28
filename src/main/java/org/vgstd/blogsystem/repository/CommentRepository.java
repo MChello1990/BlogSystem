@@ -12,4 +12,9 @@ public interface CommentRepository extends JpaRepository<Comment, Long>, JpaSpec
     List<Comment> findByParentIdOrderByCreateTimeAsc(Long parentId);
     List<Comment> findByArticleIdOrderByCreateTimeDesc(Long articleId);
     int countByArticleIdAndStatus(Long articleId, String status);
+    long countByStatus(String status);
+    long count();
+    List<Comment> findTop10ByOrderByCreateTimeDesc();
+    void deleteByArticleId(Long articleId);
+    List<Comment> findByArticleId(Long articleId);
 }

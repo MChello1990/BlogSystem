@@ -51,21 +51,45 @@ public class ArticleService {
         Page<Article> page = articleRepository.findAll(spec, pageable);
 
         List<Article> articles = page.getContent();
+
+        // 批量加载分类名称（消除 N+1 查询）
+        Set<Long> categoryIds = articles.stream()
+                .map(Article::getCategoryId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, String> categoryNameMap = new HashMap<>();
+        if (!categoryIds.isEmpty()) {
+            categoryRepository.findAllById(categoryIds)
+                    .forEach(c -> categoryNameMap.put(c.getId(), c.getName()));
+        }
+
+        // 批量加载文章标签关联（消除 N+1 查询）
+        List<Long> articleIds = articles.stream().map(Article::getId).collect(Collectors.toList());
+        List<ArticleTag> allArticleTags = articleTagRepository.findByArticleIdIn(articleIds);
+        Map<Long, List<ArticleTag>> articleTagMap = allArticleTags.stream()
+                .collect(Collectors.groupingBy(ArticleTag::getArticleId));
+
+        // 批量加载标签
+        Set<Long> allTagIds = allArticleTags.stream().map(ArticleTag::getTagId).collect(Collectors.toSet());
+        Map<Long, Tag> tagMap = new HashMap<>();
+        if (!allTagIds.isEmpty()) {
+            tagRepository.findAllById(allTagIds).forEach(t -> tagMap.put(t.getId(), t));
+        }
+
+        // 填充各文章的分类名和标签
         for (Article article : articles) {
             if (article.getCategoryId() != null) {
-                categoryRepository.findById(article.getCategoryId())
-                        .ifPresent(c -> article.setCategoryName(c.getName()));
+                article.setCategoryName(categoryNameMap.getOrDefault(article.getCategoryId(), null));
             }
-            List<ArticleTag> atList = articleTagRepository.findByArticleId(article.getId());
+            List<ArticleTag> atList = articleTagMap.getOrDefault(article.getId(), Collections.emptyList());
             List<Long> tagIds = atList.stream().map(ArticleTag::getTagId).collect(Collectors.toList());
             article.setTagIds(tagIds);
-            article.setTags(tagRepository.findAllById(tagIds));
+            List<Tag> tags = tagIds.stream().map(tagMap::get).filter(Objects::nonNull).collect(Collectors.toList());
+            article.setTags(tags);
         }
 
         if (tagId != null) {
             List<ArticleTag> atList = articleTagRepository.findByTagId(tagId);
-            Set<Long> articleIds = atList.stream().map(ArticleTag::getArticleId).collect(Collectors.toSet());
-            articles = articles.stream().filter(a -> articleIds.contains(a.getId())).collect(Collectors.toList());
+            Set<Long> matchedArticleIds = atList.stream().map(ArticleTag::getArticleId).collect(Collectors.toSet());
+            articles = articles.stream().filter(a -> matchedArticleIds.contains(a.getId())).collect(Collectors.toList());
         }
 
         Map<String, Object> result = new HashMap<>();
@@ -135,6 +159,7 @@ public class ArticleService {
         }
     }
 
+    @Transactional
     public void delete(Long id) {
         articleRepository.deleteById(id);
         articleTagRepository.deleteByArticleId(id);

@@ -28,6 +28,9 @@ public class Comment {
     @Column(length = 50)
     private String username;
 
+    @Column(length = 100)
+    private String email;
+
     @Column(length = 50)
     private String replyToUsername;
 

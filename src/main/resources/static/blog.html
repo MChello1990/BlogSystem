@@ -154,13 +154,18 @@
     <header class="blog-header">
         <div class="header-inner">
             <div class="blog-logo" @click="goHome">BLOG<span>STATION</span></div>
-            <div class="header-nav">
-                <a :class="{ active: currentPage === 'home' }" @click="goHome">首页</a>
-                <a :class="{ active: currentPage === 'home' && activeCategoryId }" @click="goHome(); activeCategoryId = null">全部文章</a>
-            </div>
             <div class="header-search">
                 <input v-model="keyword" placeholder="搜索文章..." @keyup.enter="searchArticles">
                 <el-button size="small" type="danger" icon="el-icon-search" circle @click="searchArticles"></el-button>
+            </div>
+            <div style="display:flex;align-items:center;gap:12px;margin-left:16px">
+                <template v-if="blogUser">
+                    <span style="font-size:13px;color:#555">
+                        <i class="el-icon-user-solid"></i> {{ blogUser.nickname || blogUser.username }}
+                    </span>
+                    <el-button size="mini" type="text" @click="doLogout">退出</el-button>
+                </template>
+                <el-button v-else size="small" type="danger" plain @click="goLogin">登 录</el-button>
             </div>
         </div>
     </header>
@@ -248,9 +253,10 @@
             <div class="sidebar-card" v-if="friendLinks.length > 0">
                 <h3><i class="el-icon-link" style="color:#409eff;margin-right:6px"></i>友情链接</h3>
                 <div v-for="link in friendLinks" :key="link.id" style="padding:6px 0">
-                    <a :href="link.url" target="_blank" style="font-size:13px;color:#555;text-decoration:none;display:flex;align-items:center;gap:8px">
+                    <a href="javascript:void(0)" @click="clickFriendLink(link)" style="font-size:13px;color:#555;text-decoration:none;display:flex;align-items:center;gap:8px">
                         <img v-if="link.logo" :src="link.logo" style="width:20px;height:20px;border-radius:50%">
                         {{ link.name }}
+                        <span v-if="link.description" style="font-size:11px;color:#bbb;margin-left:4px">- {{ link.description }}</span>
                     </a>
                 </div>
             </div>
@@ -378,6 +384,9 @@ new Vue({
         activeCategoryId: null,
         activeTagId: null,
 
+        // 用户
+        blogUser: null,
+
         // 文章列表
         articles: [],
         page: 1, size: 10, total: 0,
@@ -400,6 +409,11 @@ new Vue({
         showBackTop: false
     },
     created() {
+        // 检查登录状态
+        const saved = sessionStorage.getItem('userInfo');
+        if (saved) {
+            this.blogUser = JSON.parse(saved);
+        }
         this.loadCategories();
         this.loadTags();
         this.loadFriendLinks();
@@ -414,6 +428,14 @@ new Vue({
         goHome() {
             this.currentPage = 'home';
             this.loadArticles();
+        },
+        goLogin() {
+            window.location.href = '/login.html';
+        },
+        doLogout() {
+            sessionStorage.removeItem('userInfo');
+            this.blogUser = null;
+            window.location.href = '/login.html';
         },
         viewArticle(id) {
             this.detailLoading = true;
@@ -449,6 +471,7 @@ new Vue({
         },
         searchArticles() {
             this.page = 1;
+            this.activeCategoryId = null;
             this.activeTagId = null;
             this.loadArticles();
         },
@@ -476,10 +499,29 @@ new Vue({
             });
         },
         loadFriendLinks() {
-            axios.get('/friend-link/all').then(r => {
+            axios.get('/friend-link/active').then(r => {
                 if (r.data.code === 200) {
-                    this.friendLinks = (r.data.data || []).filter(l => l.status === 'ACTIVE');
+                    this.friendLinks = r.data.data || [];
                 }
+            }).catch(() => {
+                // 兼容旧接口
+                axios.get('/friend-link/all').then(r2 => {
+                    if (r2.data.code === 200) {
+                        this.friendLinks = (r2.data.data || []).filter(l => l.status === 'ACTIVE');
+                    }
+                });
+            });
+        },
+        clickFriendLink(link) {
+            // 通过API记录点击并直接跳转
+            axios.post('/friend-link/' + link.id + '/click').then(r => {
+                if (r.data.code === 200 && r.data.data.url) {
+                    window.location.href = r.data.data.url;
+                } else {
+                    window.location.href = link.url;
+                }
+            }).catch(() => {
+                window.location.href = link.url;
             });
         },
 
@@ -508,6 +550,7 @@ new Vue({
             const data = {
                 articleId: this.detail.id,
                 username: this.commentForm.username,
+                email: this.commentForm.email,
                 content: this.commentForm.content,
                 status: 'PENDING'
             };

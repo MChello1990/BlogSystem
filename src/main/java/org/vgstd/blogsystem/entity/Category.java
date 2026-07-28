@@ -27,5 +27,8 @@ public class Category {
     private LocalDateTime createTime = LocalDateTime.now();
 
     @Transient
+    private Long articleCount = 0L;
+
+    @Transient
     private List<Category> children = new ArrayList<>();
 }

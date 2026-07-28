@@ -8,6 +8,7 @@ import java.util.List;
 @Repository
 public interface ArticleTagRepository extends JpaRepository<ArticleTag, Long> {
     List<ArticleTag> findByArticleId(Long articleId);
+    List<ArticleTag> findByArticleIdIn(List<Long> articleIds);
     void deleteByArticleId(Long articleId);
     List<ArticleTag> findByTagId(Long tagId);
     int countByTagId(Long tagId);

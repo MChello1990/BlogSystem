@@ -18,7 +18,8 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void addResourceHandlers(ResourceHandlerRegistry registry) {
+        // 将绝对路径 D:/blog-uploads/ 映射为静态资源，上传的图片可通过 /uploads/xxx.jpg 直接访问
         registry.addResourceHandler("/uploads/**")
-                .addResourceLocations("file:./uploads/");
+                .addResourceLocations("file:D:/blog-uploads/");
     }
 }

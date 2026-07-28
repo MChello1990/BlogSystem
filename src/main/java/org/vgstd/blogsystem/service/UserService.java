@@ -3,6 +3,7 @@ package org.vgstd.blogsystem.service;
 import org.springframework.data.domain.*;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.vgstd.blogsystem.common.PageQuery;
 import org.vgstd.blogsystem.entity.User;
 import org.vgstd.blogsystem.repository.UserRepository;
@@ -18,6 +19,21 @@ public class UserService {
         this.userRepository = userRepository;
     }
 
+    @Transactional
+    public User register(User user) {
+        if (userRepository.existsByUsername(user.getUsername())) {
+            return null;
+        }
+        user.setRole("USER");
+        user.setStatus("ACTIVE");
+        if (user.getNickname() == null || user.getNickname().isEmpty()) {
+            user.setNickname(user.getUsername());
+        }
+        User saved = userRepository.save(user);
+        saved.setPassword(null);
+        return saved;
+    }
+
     public User login(String username, String password) {
         Optional<User> userOpt = userRepository.findByUsername(username);
         if (userOpt.isPresent() && userOpt.get().getPassword().equals(password)
@@ -29,6 +45,7 @@ public class UserService {
         return null;
     }
 
+    @Transactional(readOnly = true)
     public Map<String, Object> getPage(PageQuery req) {
         Specification<User> spec = (root, query, cb) -> {
             List<Predicate> predicates = new ArrayList<>();
@@ -54,10 +71,12 @@ public class UserService {
         return userRepository.findById(id).orElse(null);
     }
 
+    @Transactional
     public User save(User user) {
         return userRepository.save(user);
     }
 
+    @Transactional
     public User update(User user) {
         User existing = userRepository.findById(user.getId()).orElse(null);
         if (existing == null) return null;
@@ -72,8 +91,37 @@ public class UserService {
         return userRepository.save(existing);
     }
 
+    @Transactional
+    public void updateStatus(Long id, String status) {
+        userRepository.findById(id).ifPresent(user -> {
+            user.setStatus(status);
+            userRepository.save(user);
+        });
+    }
+
+    @Transactional
     public void delete(Long id) {
         userRepository.deleteById(id);
+    }
+
+    /**
+     * 批量更新状态（事务保护）
+     */
+    @Transactional
+    public void batchUpdateStatus(List<Long> ids, String status) {
+        for (Long id : ids) {
+            updateStatus(id, status);
+        }
+    }
+
+    /**
+     * 批量删除（事务保护）
+     */
+    @Transactional
+    public void batchDelete(List<Long> ids) {
+        for (Long id : ids) {
+            userRepository.deleteById(id);
+        }
     }
 
     public List<User> getAll() {

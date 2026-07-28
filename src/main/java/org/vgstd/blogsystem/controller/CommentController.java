@@ -37,6 +37,22 @@ public class CommentController {
         return Result.success(commentService.getById(id));
     }
 
+    /**
+     * 获取评论统计数据
+     */
+    @GetMapping("/statistics")
+    public Result<Map<String, Object>> statistics() {
+        return Result.success(commentService.getStatistics());
+    }
+
+    /**
+     * 获取最新评论
+     */
+    @GetMapping("/recent")
+    public Result<List<Comment>> recent(@RequestParam(defaultValue = "10") int limit) {
+        return Result.success(commentService.getRecent(limit));
+    }
+
     @PostMapping
     public Result<Comment> save(@RequestBody Comment comment) {
         if (comment.getStatus() == null) comment.setStatus("PENDING");
@@ -66,5 +82,14 @@ public class CommentController {
     public Result<Void> delete(@PathVariable Long id) {
         commentService.delete(id);
         return Result.success("删除成功", null);
+    }
+
+    @DeleteMapping("/batch")
+    @LogOperation(module = "评论管理", action = "批量删除", description = "批量删除评论")
+    public Result<Map<String, Object>> batchDelete(@RequestBody Map<String, Object> body) {
+        @SuppressWarnings("unchecked")
+        List<Integer> idInts = (List<Integer>) body.get("ids");
+        List<Long> ids = idInts.stream().map(Long::valueOf).toList();
+        return Result.success("批量删除成功", commentService.batchDelete(ids));
     }
 }

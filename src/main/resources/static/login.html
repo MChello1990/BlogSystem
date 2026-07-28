@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>博客系统 - 登录/注册</title>
+    <link rel="stylesheet" href="https://unpkg.com/element-ui/lib/theme-chalk/index.css">
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+
+        .auth-container {
+            display: flex; justify-content: center; align-items: center; min-height: 100vh;
+            background: linear-gradient(135deg, #1a1a2e 0%, #16213e 50%, #0f3460 100%);
+        }
+        .auth-card {
+            width: 420px; padding: 40px; background: #fff; border-radius: 12px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+        }
+        .auth-card .brand {
+            text-align: center; margin-bottom: 8px;
+            font-size: 28px; font-weight: 700; color: #1a1a2e; letter-spacing: 2px;
+        }
+        .auth-card .brand span { color: #e94560; }
+        .auth-card .subtitle {
+            text-align: center; color: #999; font-size: 13px; margin-bottom: 32px;
+        }
+        .auth-tabs {
+            display: flex; border-bottom: 2px solid #f0f0f0; margin-bottom: 28px;
+        }
+        .auth-tab {
+            flex: 1; text-align: center; padding: 10px 0; cursor: pointer; font-size: 16px;
+            color: #999; transition: all 0.3s; border-bottom: 2px solid transparent; margin-bottom: -2px;
+            position: relative;
+        }
+        .auth-tab:hover { color: #e94560; }
+        .auth-tab.active { color: #e94560; font-weight: 600; border-bottom-color: #e94560; }
+
+        .auth-footer {
+            text-align: center; margin-top: 20px; font-size: 13px; color: #999;
+        }
+        .auth-footer a { color: #e94560; cursor: pointer; text-decoration: none; }
+        .auth-footer a:hover { text-decoration: underline; }
+    </style>
+</head>
+<body>
+<div id="auth-app">
+    <div class="auth-container">
+        <div class="auth-card">
+            <div class="brand">BLOG<span>ADMIN</span></div>
+            <div class="subtitle">个人博客管理系统</div>
+
+            <!-- 标签切换 -->
+            <div class="auth-tabs">
+                <div class="auth-tab" :class="{ active: activeTab === 'login' }" @click="switchTab('login')">
+                    登 录
+                </div>
+                <div class="auth-tab" :class="{ active: activeTab === 'register' }" @click="switchTab('register')">
+                    注 册
+                </div>
+            </div>
+
+            <!-- 登录表单 -->
+            <el-form v-show="activeTab === 'login'" :model="loginForm" :rules="loginRules" ref="loginFormRef" label-position="top">
+                <el-form-item label="用户名" prop="username">
+                    <el-input v-model="loginForm.username" prefix-icon="el-icon-user" placeholder="请输入用户名"></el-input>
+                </el-form-item>
+                <el-form-item label="密码" prop="password">
+                    <el-input v-model="loginForm.password" prefix-icon="el-icon-lock" type="password" show-password placeholder="请输入密码" @keyup.enter.native="doLogin"></el-input>
+                </el-form-item>
+                <el-form-item>
+                    <el-button type="primary" @click="doLogin" :loading="loginLoading" style="width:100%">登 录</el-button>
+                </el-form-item>
+            </el-form>
+
+            <!-- 注册表单 -->
+            <el-form v-show="activeTab === 'register'" :model="registerForm" :rules="registerRules" ref="registerFormRef" label-position="top">
+                <el-form-item label="用户名" prop="username">
+                    <el-input v-model="registerForm.username" prefix-icon="el-icon-user" placeholder="请输入用户名（3-20个字符）"></el-input>
+                </el-form-item>
+                <el-form-item label="昵称" prop="nickname">
+                    <el-input v-model="registerForm.nickname" prefix-icon="el-icon-user-solid" placeholder="请输入昵称"></el-input>
+                </el-form-item>
+                <el-form-item label="密码" prop="password">
+                    <el-input v-model="registerForm.password" prefix-icon="el-icon-lock" type="password" show-password placeholder="请输入密码（至少6位，含字母和数字）"></el-input>
+                    <div v-if="registerForm.password" style="margin-top:4px">
+                        <el-progress :percentage="pwdPercent" :color="pwdColor" :show-text="false" :stroke-width="4" style="width:200px"></el-progress>
+                        <span style="font-size:12px;margin-left:8px" :style="{color:pwdColor}">{{ pwdLabel }}</span>
+                    </div>
+                </el-form-item>
+                <el-form-item label="确认密码" prop="confirmPassword">
+                    <el-input v-model="registerForm.confirmPassword" prefix-icon="el-icon-lock" type="password" show-password placeholder="请再次输入密码"></el-input>
+                </el-form-item>
+                <el-form-item label="邮箱" prop="email">
+                    <el-input v-model="registerForm.email" prefix-icon="el-icon-message" placeholder="请输入邮箱（选填）"></el-input>
+                </el-form-item>
+                <el-form-item>
+                    <el-button type="primary" @click="doRegister" :loading="registerLoading" style="width:100%">注 册</el-button>
+                </el-form-item>
+            </el-form>
+
+            <div class="auth-footer" v-if="activeTab === 'login'">
+                还没有账号？<a @click="switchTab('register')">立即注册</a>
+            </div>
+            <div class="auth-footer" v-if="activeTab === 'register'">
+                已有账号？<a @click="switchTab('login')">立即登录</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="https://unpkg.com/vue@2.7.14/dist/vue.js"></script>
+<script src="https://unpkg.com/axios@1.1.2/dist/axios.min.js"></script>
+<script src="https://unpkg.com/element-ui@2.15.14/lib/index.js"></script>
+
+<script>
+axios.defaults.baseURL = '/api';
+
+new Vue({
+    el: '#auth-app',
+    data: {
+        activeTab: 'login',
+        loginLoading: false,
+        registerLoading: false,
+        loginForm: { username: '', password: '' },
+        registerForm: { username: '', nickname: '', password: '', confirmPassword: '', email: '' },
+        loginRules: {
+            username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
+            password: [{ required: true, message: '请输入密码', trigger: 'blur' }]
+        },
+        registerRules: {
+            username: [
+                { required: true, message: '请输入用户名', trigger: 'blur' },
+                { min: 3, max: 20, message: '用户名长度在 3 到 20 个字符', trigger: 'blur' }
+            ],
+            nickname: [
+                { required: true, message: '请输入昵称', trigger: 'blur' }
+            ],
+            password: [
+                { required: true, message: '请输入密码', trigger: 'blur' },
+                { min: 6, message: '密码长度至少 6 位', trigger: 'blur' },
+                { validator: (rule, value, callback) => {
+                    if (value && !/[a-zA-Z]/.test(value)) { callback(new Error('密码需包含字母')); return; }
+                    if (value && !/[0-9]/.test(value)) { callback(new Error('密码需包含数字')); return; }
+                    callback();
+                }, trigger: 'blur' }
+            ],
+            confirmPassword: [
+                { required: true, message: '请确认密码', trigger: 'blur' },
+                {
+                    validator: function(rule, value, callback) {
+                        // 使用 vm 引用
+                        if (value !== this.__vm__.registerForm.password) {
+                            callback(new Error('两次输入的密码不一致'));
+                        } else {
+                            callback();
+                        }
+                    }.bind({ __vm__: this }),
+                    trigger: 'blur'
+                }
+            ],
+            email: [
+                { type: 'email', message: '请输入正确的邮箱格式', trigger: 'blur' }
+            ]
+        }
+    },
+    computed: {
+        pwdPercent() {
+            const v = this.registerForm.password || '';
+            if (!v) return 0;
+            let score = 0;
+            if (v.length >= 6) score += 30;
+            if (v.length >= 8) score += 10;
+            if (/[a-z]/.test(v) && /[A-Z]/.test(v)) score += 20;
+            else if (/[a-zA-Z]/.test(v)) score += 10;
+            if (/[0-9]/.test(v)) score += 20;
+            if (/[^a-zA-Z0-9]/.test(v)) score += 20;
+            return Math.min(score, 100);
+        },
+        pwdColor() {
+            const p = this.pwdPercent;
+            if (p < 40) return '#f56c6c';
+            if (p < 70) return '#e6a23c';
+            return '#67c23a';
+        },
+        pwdLabel() {
+            const p = this.pwdPercent;
+            if (p < 40) return '弱';
+            if (p < 70) return '中等';
+            return '强';
+        }
+    },
+    mounted() {
+        // Check if already logged in
+        const saved = sessionStorage.getItem('userInfo');
+        if (saved) {
+            const userInfo = JSON.parse(saved);
+            this.redirectByRole(userInfo);
+        }
+        // 修复注册表单的密码一致性校验，需要访问 vm 实例
+        this.registerRules.confirmPassword[1].validator = (rule, value, callback) => {
+            if (value !== this.registerForm.password) {
+                callback(new Error('两次输入的密码不一致'));
+            } else {
+                callback();
+            }
+        };
+    },
+    methods: {
+        switchTab(tab) {
+            this.activeTab = tab;
+            // 切换时清空表单
+            if (this.$refs.loginFormRef) this.$refs.loginFormRef.clearValidate();
+            if (this.$refs.registerFormRef) this.$refs.registerFormRef.clearValidate();
+        },
+        redirectByRole(userInfo) {
+            sessionStorage.setItem('userInfo', JSON.stringify(userInfo));
+            if (userInfo.role === 'ADMIN') {
+                window.location.href = '/index.html';
+            } else {
+                window.location.href = '/blog.html';
+            }
+        },
+        doLogin() {
+            this.$refs.loginFormRef.validate(valid => {
+                if (!valid) return;
+                this.loginLoading = true;
+                axios.post('/user/login', {
+                    username: this.loginForm.username,
+                    password: this.loginForm.password
+                }).then(r => {
+                    if (r.data.code === 200) {
+                        this.$message.success('登录成功');
+                        this.redirectByRole(r.data.data);
+                    } else {
+                        this.$message.error(r.data.message);
+                    }
+                }).catch(() => {
+                    this.$message.error('登录失败，请重试');
+                }).finally(() => this.loginLoading = false);
+            });
+        },
+        doRegister() {
+            this.$refs.registerFormRef.validate(valid => {
+                if (!valid) return;
+                this.registerLoading = true;
+                axios.post('/user/register', {
+                    username: this.registerForm.username,
+                    password: this.registerForm.password,
+                    nickname: this.registerForm.nickname,
+                    email: this.registerForm.email || ''
+                }).then(r => {
+                    if (r.data.code === 200) {
+                        this.$message.success('注册成功，请登录');
+                        this.registerForm = { username: '', nickname: '', password: '', confirmPassword: '', email: '' };
+                        this.activeTab = 'login';
+                    } else {
+                        this.$message.error(r.data.message);
+                    }
+                }).catch(() => {
+                    this.$message.error('注册失败，请重试');
+                }).finally(() => this.registerLoading = false);
+            });
+        }
+    }
+});
+</script>
+</body>
+</html>

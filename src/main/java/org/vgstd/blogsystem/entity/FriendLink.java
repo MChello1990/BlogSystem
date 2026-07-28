@@ -27,6 +27,12 @@ public class FriendLink {
     @Column(name = "sort_order")
     private Integer sortOrder = 0;
 
+    @Column(name = "click_count")
+    private Long clickCount = 0L;
+
+    @Column(name = "last_click_time")
+    private LocalDateTime lastClickTime;
+
     @Column(length = 20)
     private String status = "ACTIVE"; // ACTIVE, DISABLED
 

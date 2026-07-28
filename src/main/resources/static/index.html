@@ -49,9 +49,8 @@
         }
         .login-card h2 { text-align: center; margin-bottom: 32px; color: #1a1a2e; font-size: 24px; }
 
-        .search-bar { display: flex; gap: 12px; margin-bottom: 20px; flex-wrap: wrap; align-items: center; }
-        .search-bar .el-input { width: 200px; }
-        .search-bar .el-select { width: 140px; }
+        .search-bar { margin-bottom: 16px; }
+        .search-bar > * { margin-right: 16px; margin-bottom: 10px; }
 
         .card-box { background: #fff; border-radius: 8px; padding: 20px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
 
@@ -63,27 +62,8 @@
 </head>
 <body>
 <div id="app">
-    <!-- 登录页 -->
-    <div v-if="!userInfo" class="login-container">
-        <div class="login-card">
-            <h2>博客管理系统</h2>
-            <el-form :model="loginForm" :rules="loginRules" ref="loginFormRef" label-position="top">
-                <el-form-item label="用户名" prop="username">
-                    <el-input v-model="loginForm.username" prefix-icon="el-icon-user" placeholder="请输入用户名"></el-input>
-                </el-form-item>
-                <el-form-item label="密码" prop="password">
-                    <el-input v-model="loginForm.password" prefix-icon="el-icon-lock" type="password" show-password placeholder="请输入密码" @keyup.enter.native="doLogin"></el-input>
-                </el-form-item>
-                <el-form-item>
-                    <el-button type="primary" @click="doLogin" :loading="loginLoading" style="width:100%">登 录</el-button>
-                </el-form-item>
-            </el-form>
-            <p style="text-align:center;color:#999;font-size:12px">默认账号: admin / 123456</p>
-        </div>
-    </div>
-
     <!-- 主界面 -->
-    <div v-else class="app-container">
+    <div v-if="userInfo" class="app-container">
         <!-- 侧边栏 -->
         <div class="sidebar">
             <div class="sidebar-header">
@@ -108,7 +88,8 @@
                         <i class="el-icon-user-solid"></i> {{ userInfo.nickname || userInfo.username }}
                         <el-tag size="mini" :type="userInfo.role === 'ADMIN' ? 'danger' : 'warning'">{{ userInfo.role }}</el-tag>
                     </span>
-                    <el-button type="text" @click="logout">退出登录</el-button>
+                    <el-button size="mini" type="primary" plain @click="goBlog">访问博客</el-button>
+                    <el-button type="text" @click="logout" style="color:#f56c6c">退出登录</el-button>
                 </div>
             </div>
             <div class="page-content">
@@ -164,13 +145,23 @@ const Dashboard = {
         { key: 'comments', label: '评论', icon: 'el-icon-chat-line-round', count: 0, link: 'comments' },
         { key: 'categories', label: '分类', icon: 'el-icon-folder', count: 0, link: 'categories' },
         { key: 'tags', label: '标签', icon: 'el-icon-collection-tag', count: 0, link: 'tags' },
+        { key: 'friendlinks', label: '友链', icon: 'el-icon-link', count: 0, link: 'friendlinks' }
     ]}; },
     mounted() {
         axios.get('/user?size=1').then(r => this.stats[0].count = r.data.data.total);
         axios.get('/article?size=1').then(r => this.stats[1].count = r.data.data.total);
-        axios.get('/comment?size=1').then(r => this.stats[2].count = r.data.data.total);
+        axios.get('/comment/statistics').then(r => {
+            if (r.data.code === 200) this.stats[2].count = r.data.data.total || 0;
+        }).catch(() => {
+            axios.get('/comment?size=1').then(r => this.stats[2].count = r.data.data.total);
+        });
         axios.get('/category').then(r => this.stats[3].count = r.data.data.length);
         axios.get('/tag').then(r => this.stats[4].count = r.data.data.length);
+        axios.get('/friend-link/statistics').then(r => {
+            if (r.data.code === 200) this.stats[5].count = r.data.data.total || 0;
+        }).catch(() => {
+            axios.get('/friend-link?size=1').then(r => this.stats[5].count = r.data.data.total);
+        });
     }
 };
 
@@ -182,26 +173,38 @@ const UserManage = {
             <el-input v-model="keyword" placeholder="搜索用户" clearable @clear="loadData" @keyup.enter.native="loadData"></el-input>
             <el-button type="primary" icon="el-icon-search" @click="loadData">搜索</el-button>
             <el-button type="success" icon="el-icon-plus" @click="showDialog()">新增用户</el-button>
+            <el-button type="warning" @click="batchEnable" :disabled="!selection.length">批量启用</el-button>
+            <el-button type="info" @click="batchDisable" :disabled="!selection.length">批量禁用</el-button>
+            <el-button type="danger" @click="batchDelete" :disabled="!selection.length">批量删除</el-button>
         </div>
-        <el-table :data="tableData" border stripe v-loading="loading">
+        <el-table :data="tableData" border stripe v-loading="loading" @selection-change="onSelect">
+            <el-table-column type="selection" width="45"></el-table-column>
             <el-table-column prop="id" label="ID" width="60"></el-table-column>
-            <el-table-column prop="username" label="用户名" width="120"></el-table-column>
-            <el-table-column prop="nickname" label="昵称" width="120"></el-table-column>
-            <el-table-column prop="email" label="邮箱" width="180"></el-table-column>
-            <el-table-column prop="role" label="角色" width="100">
+            <el-table-column label="头像" width="70">
+                <template slot-scope="s">
+                    <el-avatar :src="s.row.avatar" size="small" v-if="s.row.avatar"></el-avatar>
+                    <el-avatar size="small" icon="el-icon-user-solid" v-else></el-avatar>
+                </template>
+            </el-table-column>
+            <el-table-column prop="username" label="用户名" width="110"></el-table-column>
+            <el-table-column prop="nickname" label="昵称" width="110"></el-table-column>
+            <el-table-column prop="email" label="邮箱" width="160"></el-table-column>
+            <el-table-column prop="role" label="角色" width="90">
                 <template slot-scope="s">
                     <el-tag :type="s.row.role === 'ADMIN' ? 'danger' : s.row.role === 'EDITOR' ? 'warning' : 'info'" size="small">{{ s.row.role }}</el-tag>
                 </template>
             </el-table-column>
             <el-table-column prop="status" label="状态" width="90">
                 <template slot-scope="s">
-                    <el-tag :type="s.row.status === 'ACTIVE' ? 'success' : 'danger'" size="small">{{ s.row.status === 'ACTIVE' ? '正常' : '禁用' }}</el-tag>
+                    <el-switch v-model="s.row.status" active-value="ACTIVE" inactive-value="DISABLED"
+                        active-color="#13ce66" inactive-color="#ff4949" @change="toggleStatus(s.row)">
+                    </el-switch>
                 </template>
             </el-table-column>
-            <el-table-column prop="createTime" label="创建时间" width="170">
+            <el-table-column prop="createTime" label="创建时间" width="160">
                 <template slot-scope="s">{{ formatDate(s.row.createTime) }}</template>
             </el-table-column>
-            <el-table-column label="操作" min-width="180">
+            <el-table-column label="操作" min-width="150" fixed="right">
                 <template slot-scope="s">
                     <el-button size="mini" type="primary" @click="showDialog(s.row)">编辑</el-button>
                     <el-button size="mini" type="danger" @click="doDelete(s.row.id)">删除</el-button>
@@ -213,19 +216,38 @@ const UserManage = {
             layout="total, prev, pager, next" @current-change="loadData">
         </el-pagination>
 
-        <el-dialog :title="isEdit ? '编辑用户' : '新增用户'" :visible.sync="dialogVisible" width="500px">
+        <el-dialog :title="isEdit ? '编辑用户' : '新增用户'" :visible.sync="dialogVisible" width="540px">
             <el-form :model="form" :rules="rules" ref="formRef" label-width="80px">
+                <el-form-item label="头像">
+                    <div style="display:flex;align-items:center;gap:16px">
+                        <el-upload
+                            name="file"
+                            action="/api/article/upload"
+                            accept="image/*"
+                            :show-file-list="false"
+                            :on-success="onAvatarSuccess">
+                            <el-button size="small" type="primary" icon="el-icon-upload">上传头像</el-button>
+                        </el-upload>
+                        <el-avatar :src="form.avatar" size="medium" v-if="form.avatar"></el-avatar>
+                        <el-avatar size="medium" icon="el-icon-user-solid" v-else></el-avatar>
+                        <el-button v-if="form.avatar" size="mini" type="text" @click="form.avatar=''">清除</el-button>
+                    </div>
+                </el-form-item>
                 <el-form-item label="用户名" prop="username">
-                    <el-input v-model="form.username" :disabled="isEdit"></el-input>
+                    <el-input v-model="form.username" :disabled="isEdit" placeholder="3-20个字符"></el-input>
                 </el-form-item>
                 <el-form-item label="密码" prop="password">
-                    <el-input v-model="form.password" show-password :placeholder="isEdit ? '留空则不修改' : '请输入密码'"></el-input>
+                    <el-input v-model="form.password" show-password :placeholder="isEdit ? '留空则不修改' : '至少6位，含字母和数字'"></el-input>
+                    <div v-if="form.password && !isEdit" style="margin-top:6px">
+                        <el-progress :percentage="pwdPercent" :color="pwdColor" :show-text="false" :stroke-width="4" style="width:200px"></el-progress>
+                        <span style="font-size:12px;margin-left:8px" :style="{color:pwdColor}">{{ pwdLabel }}</span>
+                    </div>
                 </el-form-item>
                 <el-form-item label="昵称" prop="nickname">
                     <el-input v-model="form.nickname"></el-input>
                 </el-form-item>
                 <el-form-item label="邮箱" prop="email">
-                    <el-input v-model="form.email"></el-input>
+                    <el-input v-model="form.email" placeholder="请输入有效邮箱"></el-input>
                 </el-form-item>
                 <el-form-item label="角色">
                     <el-select v-model="form.role" style="width:100%">
@@ -249,9 +271,50 @@ const UserManage = {
     </div>`,
     data() { return {
         tableData: [], loading: false, page: 1, size: 10, total: 0, keyword: '',
-        dialogVisible: false, isEdit: false, form: { username:'', password:'', nickname:'', email:'', role:'USER', status:'ACTIVE' },
-        rules: { username: [{required:true, message:'请输入用户名'}], password: [{required:true, message:'请输入密码'}], nickname: [{required:true, message:'请输入昵称'}] }
+        selection: [],
+        dialogVisible: false, isEdit: false,
+        form: { username:'', password:'', nickname:'', email:'', avatar:'', role:'USER', status:'ACTIVE' },
+        rules: {
+            username: [{required:true, message:'请输入用户名'}, {min:3, max:20, message:'用户名3-20个字符'}],
+            password: [
+                { validator: (rule, value, callback) => {
+                    if (this.isEdit && !value) { callback(); return; }
+                    if (!value) { callback(new Error('请输入密码')); return; }
+                    if (value.length < 6) { callback(new Error('密码至少6位')); return; }
+                    if (!/[a-zA-Z]/.test(value) || !/[0-9]/.test(value)) { callback(new Error('密码需包含字母和数字')); return; }
+                    callback();
+                }, trigger: 'blur' }
+            ],
+            nickname: [{required:true, message:'请输入昵称'}],
+            email: [{ type:'email', message:'请输入有效邮箱', trigger:'blur' }]
+        }
     };},
+    computed: {
+        pwdPercent() {
+            const v = this.form.password || '';
+            if (!v) return 0;
+            let score = 0;
+            if (v.length >= 6) score += 30;
+            if (v.length >= 8) score += 10;
+            if (/[a-z]/.test(v) && /[A-Z]/.test(v)) score += 20;
+            else if (/[a-zA-Z]/.test(v)) score += 10;
+            if (/[0-9]/.test(v)) score += 20;
+            if (/[^a-zA-Z0-9]/.test(v)) score += 20;
+            return Math.min(score, 100);
+        },
+        pwdColor() {
+            const p = this.pwdPercent;
+            if (p < 40) return '#f56c6c';
+            if (p < 70) return '#e6a23c';
+            return '#67c23a';
+        },
+        pwdLabel() {
+            const p = this.pwdPercent;
+            if (p < 40) return '弱';
+            if (p < 70) return '中等';
+            return '强';
+        }
+    },
     mounted() { this.loadData(); },
     methods: {
         loadData() {
@@ -260,11 +323,15 @@ const UserManage = {
                 .then(r => { this.tableData = r.data.data.list; this.total = r.data.data.total; })
                 .finally(() => this.loading = false);
         },
+        onSelect(rows) { this.selection = rows; },
         showDialog(row) {
             this.isEdit = !!row;
-            this.form = row ? { ...row, password: '' } : { username:'', password:'', nickname:'', email:'', role:'USER', status:'ACTIVE' };
+            this.form = row ? { ...row, password: '' } : { username:'', password:'', nickname:'', email:'', avatar:'', role:'USER', status:'ACTIVE' };
             this.dialogVisible = true;
             this.$nextTick(() => { if (this.$refs.formRef) this.$refs.formRef.clearValidate(); });
+        },
+        onAvatarSuccess(res) {
+            if (res.code === 200) this.form.avatar = res.data.url;
         },
         doSave() {
             this.$refs.formRef.validate(valid => {
@@ -278,9 +345,30 @@ const UserManage = {
                 });
             });
         },
+        toggleStatus(row) {
+            axios.put('/user/' + row.id, { ...row, password: null }).then(r => {
+                if (r.data.code === 200) this.$message.success('状态已更新');
+            });
+        },
         doDelete(id) {
             this.$confirm('确定删除该用户?', '提示', { type: 'warning' }).then(() => {
                 axios.delete('/user/' + id).then(r => { this.$message.success(r.data.message); this.loadData(); });
+            }).catch(() => {});
+        },
+        batchEnable() { this.batchStatus('ACTIVE'); },
+        batchDisable() { this.batchStatus('DISABLED'); },
+        batchStatus(status) {
+            const ids = this.selection.map(r => r.id);
+            axios.put('/user/batch-status?status=' + status, { ids }).then(r => {
+                if (r.data.code === 200) { this.$message.success(r.data.message); this.loadData(); }
+            });
+        },
+        batchDelete() {
+            if (!this.selection.length) { this.$message.warning('请选择用户'); return; }
+            this.$confirm('确定删除选中的 ' + this.selection.length + ' 个用户?', '提示', { type: 'warning' }).then(() => {
+                axios.delete('/user/batch', { data: { ids: this.selection.map(r => r.id) } }).then(r => {
+                    if (r.data.code === 200) { this.$message.success(r.data.message); this.loadData(); }
+                });
             }).catch(() => {});
         },
         formatDate(d) { return d ? d.replace('T',' ').substring(0,19) : ''; }
@@ -603,7 +691,7 @@ const TagManage = {
                 <el-button size="small" type="primary" icon="el-icon-plus" @click="showGroupDialog()">新增标签组</el-button>
             </div>
             <div v-if="tagGroups.length === 0" style="color:#999;text-align:center;padding:20px">暂无标签组</div>
-            <el-tag v-for="g in tagGroups" :key="g.id" :color="g.color" effect="plain" size="medium"
+            <el-tag v-for="g in tagGroups" :key="g.id" :color="g.color" effect="dark" size="medium"
                 closable @close="deleteGroup(g.id)" @click.native="showGroupDialog(g)"
                 style="margin:4px;cursor:pointer;font-size:13px">
                 {{ g.name }} ({{ g.tags ? g.tags.length : 0 }})
@@ -919,7 +1007,7 @@ const ArticleManage = {
     template: `
     <div class="card-box">
         <div class="search-bar">
-            <el-input v-model="keyword" placeholder="搜索文章标题/摘要" clearable @clear="loadData" style="width:220px"></el-input>
+            <el-input v-model="keyword" placeholder="搜索文章标题/摘要" clearable @clear="loadData" @keyup.enter.native="loadData" style="width:220px"></el-input>
             <el-select v-model="filterCategoryId" placeholder="分类筛选" clearable @change="loadData">
                 <el-option v-for="c in categories" :key="c.id" :label="c.name" :value="c.id"></el-option>
             </el-select>
@@ -986,8 +1074,13 @@ const ArticleManage = {
                 </el-form-item>
                 <el-form-item label="封面图">
                     <div style="display:flex;align-items:center;gap:12px">
-                        <el-upload action="/api/article/upload" :show-file-list="false"
-                            :on-success="onUploadSuccess" :before-upload="beforeUpload">
+                        <el-upload
+                            name="file"
+                            action="/api/article/upload"
+                            accept="image/*"
+                            :show-file-list="false"
+                            :on-success="onUploadSuccess"
+                            :before-upload="beforeUpload">
                             <el-button size="small" type="primary">上传封面</el-button>
                         </el-upload>
                         <el-input v-model="articleForm.coverImage" placeholder="或手动输入图片URL" style="flex:1"></el-input>
@@ -1107,53 +1200,117 @@ const ArticleManage = {
     }
 };
 
-// -- 评论管理 --
+// -- 评论管理（增强版：统计卡片、批量删除、评论详情） --
 const CommentManage = {
     template: `
-    <div class="card-box">
-        <div class="search-bar">
-            <el-input v-model="keyword" placeholder="搜索评论内容" clearable @clear="loadData" style="width:200px"></el-input>
-            <el-select v-model="filterStatus" placeholder="状态筛选" clearable @change="loadData">
-                <el-option label="待审核" value="PENDING"></el-option>
-                <el-option label="已通过" value="APPROVED"></el-option>
-                <el-option label="已拒绝" value="REJECTED"></el-option>
-            </el-select>
-            <el-button type="primary" icon="el-icon-search" @click="loadData">搜索</el-button>
-            <el-button type="success" @click="batchApprove" :disabled="!selectedIds.length">批量通过</el-button>
-            <el-button type="danger" @click="batchReject" :disabled="!selectedIds.length">批量拒绝</el-button>
+    <div>
+        <!-- 统计卡片 -->
+        <el-row :gutter="16" style="margin-bottom:16px">
+            <el-col :span="6" v-for="s in statsCards" :key="s.key">
+                <div class="stat-card" style="text-align:center;cursor:pointer" @click="filterStatus = s.filter; loadData()">
+                    <div style="font-size:28px;font-weight:bold" :style="{color:s.color}">{{ s.count }}</div>
+                    <div style="color:#999;font-size:13px;margin-top:4px">{{ s.label }}</div>
+                </div>
+            </el-col>
+        </el-row>
+
+        <div class="card-box">
+            <div class="search-bar">
+                <el-input v-model="keyword" placeholder="搜索评论内容/用户名" clearable @clear="loadData" @keyup.enter.native="loadData" style="width:220px"></el-input>
+                <el-select v-model="filterStatus" placeholder="状态筛选" clearable @change="loadData">
+                    <el-option label="待审核" value="PENDING"></el-option>
+                    <el-option label="已通过" value="APPROVED"></el-option>
+                    <el-option label="已拒绝" value="REJECTED"></el-option>
+                </el-select>
+                <el-button type="primary" icon="el-icon-search" @click="loadData">搜索</el-button>
+                <el-button type="success" @click="batchApprove" :disabled="!selectedIds.length">批量通过</el-button>
+                <el-button type="warning" @click="batchReject" :disabled="!selectedIds.length">批量拒绝</el-button>
+                <el-button type="danger" @click="batchDelete" :disabled="!selectedIds.length">批量删除</el-button>
+            </div>
+            <el-table :data="tableData" border stripe v-loading="loading" @selection-change="onSelectionChange">
+                <el-table-column type="selection" width="45"></el-table-column>
+                <el-table-column prop="id" label="ID" width="60"></el-table-column>
+                <el-table-column prop="username" label="评论者" width="100"></el-table-column>
+                <el-table-column prop="email" label="邮箱" width="150" show-overflow-tooltip></el-table-column>
+                <el-table-column label="内容" min-width="200" show-overflow-tooltip>
+                    <template slot-scope="s">
+                        <span v-if="s.row.parentId" style="color:#e94560;font-size:12px">[回复] </span>
+                        <span>{{ s.row.content }}</span>
+                    </template>
+                </el-table-column>
+                <el-table-column prop="status" label="状态" width="80">
+                    <template slot-scope="s">
+                        <el-tag :type="s.row.status === 'APPROVED' ? 'success' : s.row.status === 'PENDING' ? 'warning' : 'danger'" size="small">
+                            {{ s.row.status === 'APPROVED' ? '已通过' : s.row.status === 'PENDING' ? '待审核' : '已拒绝' }}
+                        </el-tag>
+                    </template>
+                </el-table-column>
+                <el-table-column label="回复" width="60">
+                    <template slot-scope="s">
+                        <el-tag v-if="s.row.children && s.row.children.length" type="info" size="mini">{{ s.row.children.length }}</el-tag>
+                        <span v-else style="color:#ccc">0</span>
+                    </template>
+                </el-table-column>
+                <el-table-column prop="createTime" label="时间" width="160">
+                    <template slot-scope="s">{{ formatDate(s.row.createTime) }}</template>
+                </el-table-column>
+                <el-table-column label="操作" width="240" fixed="right">
+                    <template slot-scope="s">
+                        <el-button size="mini" type="primary" @click="showDetail(s.row)">详情</el-button>
+                        <el-button size="mini" type="success" @click="updateStatus(s.row.id, 'APPROVED')" v-if="s.row.status !== 'APPROVED'">通过</el-button>
+                        <el-button size="mini" type="warning" @click="updateStatus(s.row.id, 'REJECTED')" v-if="s.row.status !== 'REJECTED'">拒绝</el-button>
+                        <el-button size="mini" type="danger" @click="doDelete(s.row.id)">删除</el-button>
+                    </template>
+                </el-table-column>
+            </el-table>
+            <el-pagination style="margin-top:16px;text-align:right" background
+                :current-page="page" :page-size="size" :total="total"
+                layout="total, prev, pager, next" @current-change="onPageChange">
+            </el-pagination>
         </div>
-        <el-table :data="tableData" border stripe v-loading="loading" @selection-change="onSelectionChange">
-            <el-table-column type="selection" width="45"></el-table-column>
-            <el-table-column prop="id" label="ID" width="60"></el-table-column>
-            <el-table-column prop="username" label="评论者" width="100"></el-table-column>
-            <el-table-column prop="content" label="内容" min-width="250" show-overflow-tooltip></el-table-column>
-            <el-table-column prop="status" label="状态" width="80">
-                <template slot-scope="s">
-                    <el-tag :type="s.row.status === 'APPROVED' ? 'success' : s.row.status === 'PENDING' ? 'warning' : 'danger'" size="small">
-                        {{ s.row.status === 'APPROVED' ? '已通过' : s.row.status === 'PENDING' ? '待审核' : '已拒绝' }}
+
+        <!-- 评论详情弹窗 -->
+        <el-dialog title="评论详情" :visible.sync="detailVisible" width="600px">
+            <div v-if="detailRow" style="line-height:2">
+                <p><b>ID：</b>{{ detailRow.id }}</p>
+                <p><b>评论者：</b>{{ detailRow.username || '匿名' }}</p>
+                <p><b>邮箱：</b>{{ detailRow.email || '未填写' }}</p>
+                <p><b>文章ID：</b>{{ detailRow.articleId }}</p>
+                <p v-if="detailRow.parentId"><b>父评论ID：</b>{{ detailRow.parentId }}</p>
+                <p><b>内容：</b></p>
+                <div style="background:#f5f7fa;padding:12px;border-radius:4px;white-space:pre-wrap">{{ detailRow.content }}</div>
+                <p style="margin-top:8px"><b>状态：</b>
+                    <el-tag :type="detailRow.status === 'APPROVED' ? 'success' : detailRow.status === 'PENDING' ? 'warning' : 'danger'" size="small">
+                        {{ detailRow.status === 'APPROVED' ? '已通过' : detailRow.status === 'PENDING' ? '待审核' : '已拒绝' }}
                     </el-tag>
-                </template>
-            </el-table-column>
-            <el-table-column prop="createTime" label="时间" width="160">
-                <template slot-scope="s">{{ formatDate(s.row.createTime) }}</template>
-            </el-table-column>
-            <el-table-column label="操作" width="220">
-                <template slot-scope="s">
-                    <el-button size="mini" type="success" @click="updateStatus(s.row.id, 'APPROVED')" v-if="s.row.status !== 'APPROVED'">通过</el-button>
-                    <el-button size="mini" type="warning" @click="updateStatus(s.row.id, 'REJECTED')" v-if="s.row.status !== 'REJECTED'">拒绝</el-button>
-                    <el-button size="mini" type="danger" @click="doDelete(s.row.id)">删除</el-button>
-                </template>
-            </el-table-column>
-        </el-table>
-        <el-pagination style="margin-top:16px;text-align:right" background
-            :current-page="page" :page-size="size" :total="total"
-            layout="total, prev, pager, next" @current-change="onPageChange">
-        </el-pagination>
+                </p>
+                <p><b>时间：</b>{{ formatDate(detailRow.createTime) }}</p>
+                <div v-if="detailRow.children && detailRow.children.length > 0" style="margin-top:12px">
+                    <b>回复列表 ({{ detailRow.children.length }})：</b>
+                    <div v-for="c in detailRow.children" :key="c.id" style="background:#fdf0f2;padding:8px;border-radius:4px;margin-top:4px">
+                        <span style="font-weight:500">{{ c.username }}</span>
+                        <span v-if="c.replyToUsername" style="color:#e94560;font-size:12px"> @{{ c.replyToUsername }}</span>：
+                        {{ c.content }}
+                        <span style="float:right;font-size:12px;color:#999">{{ formatDate(c.createTime) }}</span>
+                    </div>
+                </div>
+            </div>
+            <span slot="footer">
+                <el-button @click="detailVisible = false">关闭</el-button>
+            </span>
+        </el-dialog>
     </div>`,
     data() { return {
-        tableData: [], loading: false, page:1, size:10, total:0, keyword:'', filterStatus:null, selectedIds: []
+        tableData: [], loading: false, page:1, size:10, total:0, keyword:'', filterStatus:null, selectedIds: [],
+        statsCards: [
+            { key:'total', label:'评论总数', color:'#409eff', count:0, filter:null },
+            { key:'pending', label:'待审核', color:'#e6a23c', count:0, filter:'PENDING' },
+            { key:'approved', label:'已通过', color:'#67c23a', count:0, filter:'APPROVED' },
+            { key:'rejected', label:'已拒绝', color:'#f56c6c', count:0, filter:'REJECTED' }
+        ],
+        detailVisible: false, detailRow: null
     };},
-    mounted() { this.loadData(); },
+    mounted() { this.loadData(); this.loadStatistics(); },
     methods: {
         loadData() {
             this.loading = true;
@@ -1161,103 +1318,240 @@ const CommentManage = {
                 .then(r => { this.tableData = r.data.data.list; this.total = r.data.data.total; })
                 .finally(() => this.loading = false);
         },
+        loadStatistics() {
+            axios.get('/comment/statistics').then(r => {
+                if (r.data.code === 200) {
+                    const d = r.data.data;
+                    this.statsCards[0].count = d.total || 0;
+                    this.statsCards[1].count = d.pending || 0;
+                    this.statsCards[2].count = d.approved || 0;
+                    this.statsCards[3].count = d.rejected || 0;
+                }
+            });
+        },
         onPageChange(p) { this.page = p; this.loadData(); },
         onSelectionChange(rows) { this.selectedIds = rows.map(r => r.id); },
+        showDetail(row) { this.detailRow = row; this.detailVisible = true; },
         updateStatus(id, status) {
             axios.put('/comment/'+id+'/status?status='+status).then(r => {
-                if (r.data.code === 200) { this.$message.success(r.data.message); this.loadData(); }
+                if (r.data.code === 200) { this.$message.success(r.data.message); this.loadData(); this.loadStatistics(); }
             });
         },
         batchApprove() {
             axios.put('/comment/batch-status', { ids: this.selectedIds, status: 'APPROVED' }).then(r => {
-                if (r.data.code === 200) { this.$message.success(r.data.message); this.loadData(); }
+                if (r.data.code === 200) { this.$message.success(r.data.message); this.loadData(); this.loadStatistics(); }
             });
         },
         batchReject() {
             axios.put('/comment/batch-status', { ids: this.selectedIds, status: 'REJECTED' }).then(r => {
-                if (r.data.code === 200) { this.$message.success(r.data.message); this.loadData(); }
+                if (r.data.code === 200) { this.$message.success(r.data.message); this.loadData(); this.loadStatistics(); }
             });
         },
+        batchDelete() {
+            if (!this.selectedIds.length) { this.$message.warning('请选择评论'); return; }
+            this.$confirm('确定删除选中的 ' + this.selectedIds.length + ' 条评论及其回复？', '提示', { type: 'warning' }).then(() => {
+                axios.delete('/comment/batch', { data: { ids: this.selectedIds } }).then(r => {
+                    if (r.data.code === 200) { this.$message.success(r.data.message); this.loadData(); this.loadStatistics(); }
+                });
+            }).catch(() => {});
+        },
         doDelete(id) {
-            this.$confirm('确定删除该评论?', '提示', { type: 'warning' }).then(() => {
-                axios.delete('/comment/'+id).then(r => { this.$message.success(r.data.message); this.loadData(); });
+            this.$confirm('确定删除该评论及其回复？', '提示', { type: 'warning' }).then(() => {
+                axios.delete('/comment/'+id).then(r => { this.$message.success(r.data.message); this.loadData(); this.loadStatistics(); });
             }).catch(() => {});
         },
         formatDate(d) { return d ? d.replace('T',' ').substring(0,19) : ''; }
     }
 };
 
-// -- 友情链接 --
+// -- 友情链接（增强版：时间维度统计、点击趋势、排行） --
 const FriendLinkManage = {
     template: `
-    <div class="card-box">
-        <div class="search-bar">
-            <el-button type="success" icon="el-icon-plus" @click="showDialog()">新增友链</el-button>
-        </div>
-        <el-table :data="tableData" border stripe v-loading="loading">
-            <el-table-column prop="id" label="ID" width="60"></el-table-column>
-            <el-table-column prop="name" label="名称" width="150"></el-table-column>
-            <el-table-column prop="url" label="链接" min-width="200" show-overflow-tooltip></el-table-column>
-            <el-table-column prop="description" label="描述" min-width="150" show-overflow-tooltip></el-table-column>
-            <el-table-column prop="sortOrder" label="排序" width="70"></el-table-column>
-            <el-table-column prop="status" label="状态" width="80">
-                <template slot-scope="s">
-                    <el-tag :type="s.row.status === 'ACTIVE' ? 'success' : 'info'" size="small">{{ s.row.status === 'ACTIVE' ? '启用' : '禁用' }}</el-tag>
-                </template>
-            </el-table-column>
-            <el-table-column label="操作" width="180">
-                <template slot-scope="s">
-                    <el-button size="mini" type="primary" @click="showDialog(s.row)">编辑</el-button>
-                    <el-button size="mini" type="danger" @click="doDelete(s.row.id)">删除</el-button>
-                </template>
-            </el-table-column>
-        </el-table>
-        <el-pagination style="margin-top:16px;text-align:right" background
-            :current-page="page" :page-size="size" :total="total"
-            layout="total, prev, pager, next" @current-change="onPageChange">
-        </el-pagination>
+    <div>
+        <!-- 统计卡片 -->
+        <el-row :gutter="16" style="margin-bottom:16px">
+            <el-col :span="4" v-for="s in statsCards" :key="s.key">
+                <div class="stat-card" style="text-align:center">
+                    <div style="font-size:24px;font-weight:bold" :style="{color:s.color}">{{ s.count }}</div>
+                    <div style="color:#999;font-size:13px;margin-top:4px">{{ s.label }}</div>
+                </div>
+            </el-col>
+        </el-row>
 
-        <el-dialog :title="isEdit ? '编辑友链' : '新增友链'" :visible.sync="dialogVisible" width="500px">
-            <el-form :model="form" ref="formRef" label-width="80px">
-                <el-form-item label="名称">
-                    <el-input v-model="form.name"></el-input>
-                </el-form-item>
-                <el-form-item label="链接">
-                    <el-input v-model="form.url"></el-input>
-                </el-form-item>
-                <el-form-item label="LOGO">
-                    <el-input v-model="form.logo" placeholder="LOGO图片URL"></el-input>
-                </el-form-item>
-                <el-form-item label="描述">
-                    <el-input v-model="form.description" type="textarea" :rows="2"></el-input>
-                </el-form-item>
-                <el-form-item label="排序">
-                    <el-input-number v-model="form.sortOrder" :min="0"></el-input-number>
-                </el-form-item>
-                <el-form-item label="状态">
-                    <el-radio-group v-model="form.status">
-                        <el-radio label="ACTIVE">启用</el-radio>
-                        <el-radio label="DISABLED">禁用</el-radio>
-                    </el-radio-group>
-                </el-form-item>
-            </el-form>
-            <span slot="footer">
-                <el-button @click="dialogVisible = false">取消</el-button>
-                <el-button type="primary" @click="doSave">保存</el-button>
-            </span>
-        </el-dialog>
+        <!-- 点击趋势 + 排行 -->
+        <el-row :gutter="16" style="margin-bottom:16px">
+            <el-col :span="14">
+                <div class="card-box">
+                    <h4 style="margin-bottom:12px;color:#333"><i class="el-icon-data-line"></i> 点击趋势（近7天）</h4>
+                    <div v-if="dailyTrend.length === 0" style="color:#ccc;text-align:center;padding:30px">暂无数据</div>
+                    <div v-else style="display:flex;align-items:flex-end;gap:8px;height:140px;padding:0 8px">
+                        <div v-for="d in dailyTrend" :key="d.date" style="flex:1;display:flex;flex-direction:column;align-items:center;height:100%;justify-content:flex-end">
+                            <span style="font-size:11px;color:#e94560;margin-bottom:4px;font-weight:500">{{ d.count }}</span>
+                            <div :style="{height: barHeight(d.count) + '%', width:'100%', maxWidth:'40px', background:barBg(d.count), borderRadius:'4px 4px 0 0', minHeight:d.count>0?'4px':'0', transition:'height 0.3s'}"></div>
+                            <span style="font-size:10px;color:#999;margin-top:6px">{{ d.date }}</span>
+                        </div>
+                    </div>
+                </div>
+            </el-col>
+            <el-col :span="10">
+                <div class="card-box">
+                    <h4 style="margin-bottom:12px;color:#333"><i class="el-icon-trophy"></i> 点击排行 Top5（近30天）</h4>
+                    <div v-if="topLinks.length === 0" style="color:#ccc;text-align:center;padding:30px">暂无数据</div>
+                    <div v-for="(t, i) in topLinks" :key="t.linkId" style="display:flex;align-items:center;margin-bottom:10px">
+                        <span style="width:22px;font-weight:bold;font-size:14px" :style="{color: i===0?'#f56c6c':i===1?'#e6a23c':i===2?'#409eff':'#909399'}">#{{ i+1 }}</span>
+                        <span style="flex:1;font-size:13px;color:#555;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0 8px">{{ t.linkName }}</span>
+                        <el-progress :percentage="rankPercent(t.count)" :color="rankColor(i)" :show-text="false" style="width:80px"></el-progress>
+                        <span style="font-size:13px;color:#999;width:36px;text-align:right">{{ t.count }}</span>
+                    </div>
+                </div>
+            </el-col>
+        </el-row>
+
+        <div class="card-box">
+            <div class="search-bar">
+                <el-input v-model="keyword" placeholder="搜索名称/描述" clearable @clear="loadData" @keyup.enter.native="loadData" style="width:220px"></el-input>
+                <el-button type="primary" icon="el-icon-search" @click="loadData">搜索</el-button>
+                <el-button type="success" icon="el-icon-plus" @click="showDialog()">新增友链</el-button>
+            </div>
+            <el-table :data="tableData" border stripe v-loading="loading">
+                <el-table-column prop="id" label="ID" width="60"></el-table-column>
+                <el-table-column label="LOGO" width="70">
+                    <template slot-scope="s">
+                        <img v-if="s.row.logo" :src="s.row.logo" style="width:32px;height:32px;border-radius:50%">
+                        <el-avatar v-else size="small" icon="el-icon-link"></el-avatar>
+                    </template>
+                </el-table-column>
+                <el-table-column prop="name" label="名称" width="140"></el-table-column>
+                <el-table-column prop="url" label="链接" min-width="160" show-overflow-tooltip>
+                    <template slot-scope="s">
+                        <a :href="s.row.url" target="_blank" style="color:#409eff;text-decoration:none">{{ s.row.url }}</a>
+                    </template>
+                </el-table-column>
+                <el-table-column prop="description" label="描述" min-width="120" show-overflow-tooltip></el-table-column>
+                <el-table-column prop="clickCount" label="点击量" width="75" sortable></el-table-column>
+                <el-table-column label="最近点击" width="140">
+                    <template slot-scope="s">
+                        <span v-if="s.row.lastClickTime" style="font-size:12px;color:#666">{{ formatDate(s.row.lastClickTime) }}</span>
+                        <span v-else style="color:#ccc;font-size:12px">暂无</span>
+                    </template>
+                </el-table-column>
+                <el-table-column prop="sortOrder" label="排序" width="60"></el-table-column>
+                <el-table-column prop="status" label="状态" width="70">
+                    <template slot-scope="s">
+                        <el-tag :type="s.row.status === 'ACTIVE' ? 'success' : 'info'" size="small">{{ s.row.status === 'ACTIVE' ? '启用' : '禁用' }}</el-tag>
+                    </template>
+                </el-table-column>
+                <el-table-column label="操作" width="180" fixed="right">
+                    <template slot-scope="s">
+                        <el-button size="mini" type="primary" @click="showDialog(s.row)">编辑</el-button>
+                        <el-button size="mini" type="danger" @click="doDelete(s.row.id)">删除</el-button>
+                    </template>
+                </el-table-column>
+            </el-table>
+            <el-pagination style="margin-top:16px;text-align:right" background
+                :current-page="page" :page-size="size" :total="total"
+                layout="total, prev, pager, next" @current-change="onPageChange">
+            </el-pagination>
+
+            <el-dialog :title="isEdit ? '编辑友链' : '新增友链'" :visible.sync="dialogVisible" width="500px">
+                <el-form :model="form" ref="formRef" label-width="80px">
+                    <el-form-item label="名称">
+                        <el-input v-model="form.name" placeholder="站点名称"></el-input>
+                    </el-form-item>
+                    <el-form-item label="链接">
+                        <el-input v-model="form.url" placeholder="https://..."></el-input>
+                    </el-form-item>
+                    <el-form-item label="LOGO">
+                        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+                            <el-upload
+                                name="file"
+                                action="/api/article/upload"
+                                accept="image/*"
+                                :show-file-list="false"
+                                :on-success="onLogoUploadSuccess"
+                                :before-upload="beforeLogoUpload">
+                                <el-button size="small" type="primary" icon="el-icon-upload">上传LOGO</el-button>
+                            </el-upload>
+                            <el-input v-model="form.logo" placeholder="或手动输入LOGO图片URL" style="flex:1;min-width:200px"></el-input>
+                        </div>
+                        <div v-if="form.logo" style="margin-top:8px;display:flex;align-items:center;gap:8px">
+                            <img :src="form.logo" style="width:40px;height:40px;border-radius:50%;object-fit:cover;border:1px solid #eee">
+                            <el-button size="mini" type="text" @click="form.logo=''" style="color:#f56c6c">清除</el-button>
+                        </div>
+                    </el-form-item>
+                    <el-form-item label="描述">
+                        <el-input v-model="form.description" type="textarea" :rows="2" placeholder="站点描述（可选）"></el-input>
+                    </el-form-item>
+                    <el-form-item label="排序">
+                        <el-input-number v-model="form.sortOrder" :min="0"></el-input-number>
+                    </el-form-item>
+                    <el-form-item label="状态">
+                        <el-radio-group v-model="form.status">
+                            <el-radio label="ACTIVE">启用</el-radio>
+                            <el-radio label="DISABLED">禁用</el-radio>
+                        </el-radio-group>
+                    </el-form-item>
+                </el-form>
+                <span slot="footer">
+                    <el-button @click="dialogVisible = false">取消</el-button>
+                    <el-button type="primary" @click="doSave">保存</el-button>
+                </span>
+            </el-dialog>
+        </div>
     </div>`,
     data() { return {
-        tableData:[], loading:false, page:1, size:10, total:0, dialogVisible:false, isEdit:false,
-        form: { name:'', url:'', logo:'', description:'', sortOrder:0, status:'ACTIVE' }
+        tableData:[], loading:false, page:1, size:10, total:0, keyword:'',
+        dialogVisible:false, isEdit:false,
+        form: { name:'', url:'', logo:'', description:'', sortOrder:0, status:'ACTIVE' },
+        statsCards: [
+            { key:'total', label:'友链总数', color:'#409eff', count:0 },
+            { key:'active', label:'已启用', color:'#67c23a', count:0 },
+            { key:'disabled', label:'已禁用', color:'#909399', count:0 },
+            { key:'totalClicks', label:'总点击量', color:'#e6a23c', count:0 },
+            { key:'todayClicks', label:'今日点击', color:'#e94560', count:0 },
+            { key:'weekClicks', label:'本周点击', color:'#409eff', count:0 }
+        ],
+        dailyTrend: [], topLinks: []
     };},
-    mounted() { this.loadData(); },
+    mounted() { this.loadData(); this.loadStatistics(); },
     methods: {
         loadData() {
             this.loading = true;
-            axios.get('/friend-link', { params: { page:this.page, size:this.size } })
+            axios.get('/friend-link', { params: { page:this.page, size:this.size, keyword:this.keyword } })
                 .then(r => { this.tableData = r.data.data.list; this.total = r.data.data.total; })
                 .finally(() => this.loading = false);
+        },
+        loadStatistics() {
+            axios.get('/friend-link/statistics').then(r => {
+                if (r.data.code === 200) {
+                    const d = r.data.data;
+                    this.statsCards[0].count = d.total || 0;
+                    this.statsCards[1].count = d.active || 0;
+                    this.statsCards[2].count = d.disabled || 0;
+                    this.statsCards[3].count = d.totalClicks || 0;
+                    this.statsCards[4].count = d.todayClicks || 0;
+                    this.statsCards[5].count = d.weekClicks || 0;
+                    this.dailyTrend = d.dailyTrend || [];
+                    this.topLinks = d.topLinks || [];
+                }
+            });
+        },
+        barHeight(count) {
+            const max = this.dailyTrend.length > 0 ? Math.max(...this.dailyTrend.map(d => d.count), 1) : 1;
+            return Math.max(Math.round(count / max * 100), 0);
+        },
+        barBg(count) {
+            return count > 0
+                ? 'linear-gradient(180deg, #e94560 0%, #f09090 100%)'
+                : '#eee';
+        },
+        rankPercent(count) {
+            const max = this.topLinks.length > 0 ? Math.max(...this.topLinks.map(t => t.count), 1) : 1;
+            return Math.round(count / max * 100);
+        },
+        rankColor(index) {
+            const colors = ['#f56c6c', '#e6a23c', '#409eff', '#909399', '#909399'];
+            return colors[index] || '#909399';
         },
         onPageChange(p) { this.page = p; this.loadData(); },
         showDialog(row) {
@@ -1270,66 +1564,197 @@ const FriendLinkManage = {
             if (!this.form.name || !this.form.url) { this.$message.warning('请填写名称和链接'); return; }
             const req = this.isEdit ? axios.put('/friend-link/'+this.form.id, this.form) : axios.post('/friend-link', this.form);
             req.then(r => {
-                if (r.data.code === 200) { this.$message.success(r.data.message); this.dialogVisible = false; this.loadData(); }
+                if (r.data.code === 200) { this.$message.success(r.data.message); this.dialogVisible = false; this.loadData(); this.loadStatistics(); }
             });
         },
         doDelete(id) {
             this.$confirm('确定删除该友链?', '提示', { type: 'warning' }).then(() => {
-                axios.delete('/friend-link/'+id).then(r => { this.$message.success(r.data.message); this.loadData(); });
+                axios.delete('/friend-link/'+id).then(r => { this.$message.success(r.data.message); this.loadData(); this.loadStatistics(); });
             }).catch(() => {});
-        }
+        },
+        onLogoUploadSuccess(res) {
+            if (res.code === 200 && res.data && res.data.url) {
+                this.form.logo = res.data.url;
+                this.$message.success('LOGO上传成功');
+            }
+        },
+        beforeLogoUpload(file) {
+            const isImage = file.type.startsWith('image/');
+            if (!isImage) this.$message.error('只能上传图片文件');
+            return isImage;
+        },
+        formatDate(d) { return d ? d.replace('T',' ').substring(0,19) : ''; }
     }
 };
 
-// -- 操作日志 --
+// -- 操作日志（增强版：统计面板、清理、导出、详情） --
 const OperationLogManage = {
     template: `
-    <div class="card-box">
-        <div class="search-bar">
-            <el-input v-model="keyword" placeholder="搜索描述/操作人" clearable @clear="loadData" style="width:200px"></el-input>
-            <el-select v-model="filterModule" placeholder="模块筛选" clearable @change="loadData">
-                <el-option label="用户管理" value="用户管理"></el-option>
-                <el-option label="文章管理" value="文章管理"></el-option>
-                <el-option label="分类管理" value="分类管理"></el-option>
-                <el-option label="标签管理" value="标签管理"></el-option>
-                <el-option label="评论管理" value="评论管理"></el-option>
-                <el-option label="友情链接" value="友情链接"></el-option>
-            </el-select>
-            <el-date-picker v-model="dateRange" type="daterange" range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期"
-                value-format="yyyy-MM-dd" @change="loadData" style="width:260px"></el-date-picker>
-            <el-button type="primary" icon="el-icon-search" @click="loadData">搜索</el-button>
+    <div>
+        <!-- 统计面板 -->
+        <el-row :gutter="16" style="margin-bottom:16px">
+            <el-col :span="4" v-for="s in statsCards" :key="s.key">
+                <div class="stat-card" style="text-align:center">
+                    <div style="font-size:28px;font-weight:bold" :style="{color:s.color}">{{ s.count }}</div>
+                    <div style="color:#999;font-size:13px;margin-top:4px">{{ s.label }}</div>
+                </div>
+            </el-col>
+        </el-row>
+
+        <!-- 模块/操作统计 -->
+        <el-row :gutter="16" style="margin-bottom:16px">
+            <el-col :span="12">
+                <div class="card-box">
+                    <h4 style="margin-bottom:12px;color:#333"><i class="el-icon-data-analysis"></i> 模块分布</h4>
+                    <div v-if="moduleStats.length === 0" style="color:#ccc;text-align:center;padding:20px">暂无数据</div>
+                    <div v-for="m in moduleStats" :key="m.module" style="display:flex;align-items:center;margin-bottom:8px">
+                        <span style="width:100px;font-size:13px;color:#555">{{ m.module || '未知' }}</span>
+                        <el-progress :percentage="modulePercent(m.count)" :color="progressColor" :show-text="false" style="flex:1;margin:0 12px"></el-progress>
+                        <span style="font-size:13px;color:#999;width:40px;text-align:right">{{ m.count }}</span>
+                    </div>
+                </div>
+            </el-col>
+            <el-col :span="12">
+                <div class="card-box">
+                    <h4 style="margin-bottom:12px;color:#333"><i class="el-icon-pie-chart"></i> 操作类型分布</h4>
+                    <div v-if="actionStats.length === 0" style="color:#ccc;text-align:center;padding:20px">暂无数据</div>
+                    <div v-for="a in actionStats" :key="a.action" style="display:flex;align-items:center;margin-bottom:8px">
+                        <el-tag :type="a.action==='删除'?'danger':a.action==='新增'?'success':a.action==='编辑'?'warning':'info'" size="small" style="width:60px;text-align:center">{{ a.action || '未知' }}</el-tag>
+                        <el-progress :percentage="actionPercent(a.count)" :color="progressColor" :show-text="false" style="flex:1;margin:0 12px"></el-progress>
+                        <span style="font-size:13px;color:#999;width:40px;text-align:right">{{ a.count }}</span>
+                    </div>
+                </div>
+            </el-col>
+        </el-row>
+
+        <!-- 日志表格 -->
+        <div class="card-box">
+            <div class="search-bar">
+                <el-input v-model="keyword" placeholder="搜索描述/操作人" clearable @clear="loadData" @keyup.enter.native="loadData" style="width:200px"></el-input>
+                <el-select v-model="filterModule" placeholder="模块筛选" clearable @change="loadData">
+                    <el-option label="用户管理" value="用户管理"></el-option>
+                    <el-option label="文章管理" value="文章管理"></el-option>
+                    <el-option label="分类管理" value="分类管理"></el-option>
+                    <el-option label="标签管理" value="标签管理"></el-option>
+                    <el-option label="评论管理" value="评论管理"></el-option>
+                    <el-option label="友情链接" value="友情链接"></el-option>
+                </el-select>
+                <el-date-picker v-model="dateRange" type="daterange" range-separator="至" start-placeholder="开始日期" end-placeholder="结束日期"
+                    value-format="yyyy-MM-dd" @change="loadData" style="width:260px"></el-date-picker>
+                <el-button type="primary" icon="el-icon-search" @click="loadData">搜索</el-button>
+                <el-button type="success" icon="el-icon-download" @click="exportLogs">导出CSV</el-button>
+                <el-button type="danger" icon="el-icon-delete" @click="showCleanDialog">清理旧日志</el-button>
+            </div>
+            <el-table :data="tableData" border stripe v-loading="loading">
+                <el-table-column prop="id" label="ID" width="60"></el-table-column>
+                <el-table-column prop="module" label="模块" width="100"></el-table-column>
+                <el-table-column prop="action" label="操作" width="80">
+                    <template slot-scope="s">
+                        <el-tag :type="s.row.action==='删除'?'danger':s.row.action==='新增'?'success':s.row.action==='编辑'?'warning':'info'" size="small">{{ s.row.action }}</el-tag>
+                    </template>
+                </el-table-column>
+                <el-table-column prop="description" label="描述" min-width="140" show-overflow-tooltip></el-table-column>
+                <el-table-column prop="operatorName" label="操作人" width="90"></el-table-column>
+                <el-table-column prop="requestMethod" label="方式" width="60"></el-table-column>
+                <el-table-column prop="requestUrl" label="请求URL" min-width="160" show-overflow-tooltip></el-table-column>
+                <el-table-column prop="executionTime" label="耗时" width="70">
+                    <template slot-scope="s">
+                        <span :style="{color: s.row.executionTime > 500 ? '#f56c6c' : '#67c23a'}">{{ s.row.executionTime }}ms</span>
+                    </template>
+                </el-table-column>
+                <el-table-column prop="status" label="状态" width="70">
+                    <template slot-scope="s">
+                        <el-tag :type="s.row.status==='SUCCESS'?'success':'danger'" size="small">{{ s.row.status === 'SUCCESS' ? '成功' : '失败' }}</el-tag>
+                    </template>
+                </el-table-column>
+                <el-table-column prop="createTime" label="时间" width="150">
+                    <template slot-scope="s">{{ formatDate(s.row.createTime) }}</template>
+                </el-table-column>
+                <el-table-column label="操作" width="80" fixed="right">
+                    <template slot-scope="s">
+                        <el-button size="mini" type="primary" @click="showDetail(s.row)">详情</el-button>
+                    </template>
+                </el-table-column>
+            </el-table>
+            <el-pagination style="margin-top:16px;text-align:right" background
+                :current-page="page" :page-size="size" :total="total"
+                layout="total, prev, pager, next" @current-change="onPageChange">
+            </el-pagination>
         </div>
-        <el-table :data="tableData" border stripe v-loading="loading">
-            <el-table-column prop="id" label="ID" width="60"></el-table-column>
-            <el-table-column prop="module" label="模块" width="100"></el-table-column>
-            <el-table-column prop="action" label="操作" width="80">
-                <template slot-scope="s">
-                    <el-tag :type="s.row.action==='删除'?'danger':s.row.action==='新增'?'success':s.row.action==='编辑'?'warning':'info'" size="small">{{ s.row.action }}</el-tag>
-                </template>
-            </el-table-column>
-            <el-table-column prop="description" label="描述" min-width="150" show-overflow-tooltip></el-table-column>
-            <el-table-column prop="operatorName" label="操作人" width="100"></el-table-column>
-            <el-table-column prop="requestMethod" label="请求方式" width="80"></el-table-column>
-            <el-table-column prop="requestUrl" label="请求URL" min-width="180" show-overflow-tooltip></el-table-column>
-            <el-table-column prop="executionTime" label="耗时(ms)" width="80"></el-table-column>
-            <el-table-column prop="status" label="状态" width="80">
-                <template slot-scope="s">
-                    <el-tag :type="s.row.status==='SUCCESS'?'success':'danger'" size="small">{{ s.row.status }}</el-tag>
-                </template>
-            </el-table-column>
-            <el-table-column prop="createTime" label="时间" width="160">
-                <template slot-scope="s">{{ formatDate(s.row.createTime) }}</template>
-            </el-table-column>
-        </el-table>
-        <el-pagination style="margin-top:16px;text-align:right" background
-            :current-page="page" :page-size="size" :total="total"
-            layout="total, prev, pager, next" @current-change="onPageChange">
-        </el-pagination>
+
+        <!-- 日志详情弹窗 -->
+        <el-dialog title="操作日志详情" :visible.sync="detailVisible" width="700px">
+            <div v-if="detailRow" style="line-height:2.2">
+                <el-descriptions :column="2" border size="small">
+                    <el-descriptions-item label="ID">{{ detailRow.id }}</el-descriptions-item>
+                    <el-descriptions-item label="模块">{{ detailRow.module }}</el-descriptions-item>
+                    <el-descriptions-item label="操作">{{ detailRow.action }}</el-descriptions-item>
+                    <el-descriptions-item label="状态">
+                        <el-tag :type="detailRow.status==='SUCCESS'?'success':'danger'" size="small">{{ detailRow.status }}</el-tag>
+                    </el-descriptions-item>
+                    <el-descriptions-item label="操作人">{{ detailRow.operatorName || '-' }}</el-descriptions-item>
+                    <el-descriptions-item label="IP">{{ detailRow.ip || '-' }}</el-descriptions-item>
+                    <el-descriptions-item label="请求方式">{{ detailRow.requestMethod }}</el-descriptions-item>
+                    <el-descriptions-item label="耗时">{{ detailRow.executionTime }}ms</el-descriptions-item>
+                    <el-descriptions-item label="请求URL" :span="2">{{ detailRow.requestUrl }}</el-descriptions-item>
+                    <el-descriptions-item label="方法名" :span="2">
+                        <span style="font-size:12px;color:#909399;word-break:break-all">{{ detailRow.methodName }}</span>
+                    </el-descriptions-item>
+                    <el-descriptions-item label="描述" :span="2">{{ detailRow.description }}</el-descriptions-item>
+                    <el-descriptions-item label="时间">{{ formatDate(detailRow.createTime) }}</el-descriptions-item>
+                    <el-descriptions-item label="操作人ID">{{ detailRow.operatorId || '-' }}</el-descriptions-item>
+                </el-descriptions>
+                <div v-if="detailRow.errorMessage" style="margin-top:16px">
+                    <h4 style="color:#f56c6c;margin-bottom:8px"><i class="el-icon-error"></i> 错误信息</h4>
+                    <div style="background:#fef0f0;border:1px solid #fde2e2;padding:12px;border-radius:4px;color:#f56c6c;font-size:13px;white-space:pre-wrap;word-break:break-all">{{ detailRow.errorMessage }}</div>
+                </div>
+            </div>
+            <span slot="footer">
+                <el-button @click="detailVisible = false">关闭</el-button>
+            </span>
+        </el-dialog>
+
+        <!-- 清理日志弹窗 -->
+        <el-dialog title="清理旧日志" :visible.sync="cleanVisible" width="400px">
+            <p style="margin-bottom:12px;color:#666">删除指定天数之前的操作日志，此操作不可恢复。</p>
+            <el-form label-width="100px">
+                <el-form-item label="保留天数">
+                    <el-input-number v-model="cleanDays" :min="7" :max="365" :step="7"></el-input-number>
+                    <span style="color:#999;font-size:12px;margin-left:8px">删除 {{ cleanDays }} 天前的日志</span>
+                </el-form-item>
+            </el-form>
+            <span slot="footer">
+                <el-button @click="cleanVisible = false">取消</el-button>
+                <el-button type="danger" @click="doClean" :loading="cleaning">确认清理</el-button>
+            </span>
+        </el-dialog>
     </div>`,
     data() { return {
-        tableData:[], loading:false, page:1, size:10, total:0, keyword:'', filterModule:null, dateRange:null
+        tableData:[], loading:false, page:1, size:10, total:0, keyword:'', filterModule:null, dateRange:null,
+        statsCards: [
+            { key:'total', label:'总日志数', color:'#409eff', count:0 },
+            { key:'success', label:'成功', color:'#67c23a', count:0 },
+            { key:'fail', label:'失败', color:'#f56c6c', count:0 },
+            { key:'today', label:'今日', color:'#e6a23c', count:0 },
+            { key:'week', label:'近7天', color:'#909399', count:0 },
+            { key:'avgTime', label:'平均耗时', color:'#e94560', count:'0ms' }
+        ],
+        moduleStats: [], actionStats: [],
+        detailVisible: false, detailRow: null,
+        cleanVisible: false, cleanDays: 90, cleaning: false
     };},
-    mounted() { this.loadData(); },
+    mounted() { this.loadData(); this.loadStatistics(); },
+    computed: {
+        progressColor() { return '#e94560'; },
+        maxModuleCount() {
+            if (this.moduleStats.length === 0) return 1;
+            return Math.max(...this.moduleStats.map(m => m.count));
+        },
+        maxActionCount() {
+            if (this.actionStats.length === 0) return 1;
+            return Math.max(...this.actionStats.map(m => m.count));
+        }
+    },
     methods: {
         loadData() {
             this.loading = true;
@@ -1339,7 +1764,59 @@ const OperationLogManage = {
                 this.tableData = r.data.data.list; this.total = r.data.data.total;
             }).finally(() => this.loading = false);
         },
+        loadStatistics() {
+            axios.get('/operation-log/statistics').then(r => {
+                if (r.data.code === 200) {
+                    const d = r.data.data;
+                    this.statsCards[0].count = d.total || 0;
+                    this.statsCards[1].count = d.successCount || 0;
+                    this.statsCards[2].count = d.failCount || 0;
+                    this.statsCards[3].count = d.todayCount || 0;
+                    this.statsCards[4].count = d.weekCount || 0;
+                    this.statsCards[5].count = (d.todayAvgExecutionTime || 0) + 'ms';
+                    this.moduleStats = d.moduleStats || [];
+                    this.actionStats = d.actionStats || [];
+                }
+            });
+        },
+        modulePercent(count) {
+            return this.maxModuleCount > 0 ? Math.round(count / this.maxModuleCount * 100) : 0;
+        },
+        actionPercent(count) {
+            return this.maxActionCount > 0 ? Math.round(count / this.maxActionCount * 100) : 0;
+        },
         onPageChange(p) { this.page = p; this.loadData(); },
+        showDetail(row) { this.detailRow = row; this.detailVisible = true; },
+        showCleanDialog() { this.cleanVisible = true; },
+        doClean() {
+            this.$confirm('确定删除 ' + this.cleanDays + ' 天前的所有操作日志？此操作不可恢复！', '警告', { type: 'warning' }).then(() => {
+                this.cleaning = true;
+                axios.delete('/operation-log/clean?days=' + this.cleanDays).then(r => {
+                    if (r.data.code === 200) {
+                        this.$message.success(r.data.message);
+                        this.cleanVisible = false;
+                        this.loadData();
+                        this.loadStatistics();
+                    }
+                }).finally(() => this.cleaning = false);
+            }).catch(() => {});
+        },
+        exportLogs() {
+            const params = {};
+            if (this.filterModule) params.module = this.filterModule;
+            if (this.dateRange) { params.startDate = this.dateRange[0]; params.endDate = this.dateRange[1]; }
+            axios.get('/operation-log/export', { params, responseType: 'blob' }).then(r => {
+                const url = window.URL.createObjectURL(new Blob([r.data]));
+                const link = document.createElement('a');
+                link.href = url;
+                link.setAttribute('download', 'operation-log.csv');
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                window.URL.revokeObjectURL(url);
+                this.$message.success('导出成功');
+            }).catch(() => this.$message.error('导出失败'));
+        },
         formatDate(d) { return d ? d.replace('T',' ').substring(0,19) : ''; }
     }
 };
@@ -1351,12 +1828,6 @@ new Vue({
     data: {
         userInfo: null,
         currentMenu: 'dashboard',
-        loginForm: { username: '', password: '' },
-        loginLoading: false,
-        loginRules: {
-            username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
-            password: [{ required: true, message: '请输入密码', trigger: 'blur' }]
-        },
         menus: [
             { key: 'dashboard', label: '仪表盘', icon: 'el-icon-s-home' },
             { key: 'users', label: '用户管理', icon: 'el-icon-user' },
@@ -1384,29 +1855,25 @@ new Vue({
     },
     created() {
         const saved = sessionStorage.getItem('userInfo');
-        if (saved) this.userInfo = JSON.parse(saved);
+        if (saved) {
+            const userInfo = JSON.parse(saved);
+            if (userInfo.role === 'ADMIN') {
+                this.userInfo = userInfo;
+                return;
+            }
+        }
+        // 未登录或非管理员，跳转到登录页
+        sessionStorage.removeItem('userInfo');
+        window.location.href = '/login.html';
     },
     methods: {
-        doLogin() {
-            this.$refs.loginFormRef.validate(valid => {
-                if (!valid) return;
-                this.loginLoading = true;
-                axios.post('/user/login', this.loginForm).then(r => {
-                    if (r.data.code === 200) {
-                        this.userInfo = r.data.data;
-                        sessionStorage.setItem('userInfo', JSON.stringify(r.data.data));
-                        this.$message.success('登录成功');
-                    } else {
-                        this.$message.error(r.data.message);
-                    }
-                }).finally(() => this.loginLoading = false);
-            });
-        },
         switchMenu(key) { this.currentMenu = key; },
+        goBlog() {
+            window.open('/blog.html', '_blank');
+        },
         logout() {
             sessionStorage.removeItem('userInfo');
-            this.userInfo = null;
-            this.currentMenu = 'dashboard';
+            window.location.replace('/login.html');
         }
     }
 });
