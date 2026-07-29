@@ -1,5 +1,6 @@
 package org.vgstd.blogsystem.controller;
 
+import jakarta.annotation.PostConstruct;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
@@ -22,6 +23,26 @@ public class ArticleController {
 
     public ArticleController(ArticleService articleService) {
         this.articleService = articleService;
+    }
+
+    /**
+     * 初始化上传路径：将相对路径解析为绝对路径，避免依赖 JVM 工作目录导致解析到 Tomcat 临时目录。
+     */
+    @PostConstruct
+    public void initUploadPath() {
+        File dir = new File(uploadPath);
+        if (!dir.isAbsolute()) {
+            // 相对路径基于 user.dir（项目根目录）解析
+            uploadPath = new File(System.getProperty("user.dir"), uploadPath).getAbsolutePath();
+        }
+        if (!uploadPath.endsWith(File.separator)) {
+            uploadPath += File.separator;
+        }
+        // 确保上传目录存在
+        File uploadDir = new File(uploadPath);
+        if (!uploadDir.exists()) {
+            uploadDir.mkdirs();
+        }
     }
 
     @GetMapping
@@ -81,7 +102,7 @@ public class ArticleController {
             String ext = originalName != null && originalName.contains(".") ?
                     originalName.substring(originalName.lastIndexOf(".")) : ".jpg";
             String fileName = UUID.randomUUID() + ext;
-            File dest = new File(uploadPath + fileName);
+            File dest = new File(dir, fileName);
             file.transferTo(dest);
             Map<String, String> data = new HashMap<>();
             data.put("url", "/uploads/" + fileName);

@@ -149,7 +149,9 @@ public class ArticleService {
     private void saveArticleTags(Long articleId, List<Long> tagIds) {
         articleTagRepository.deleteByArticleId(articleId);
         if (tagIds != null) {
-            for (Long tagId : tagIds) {
+            // 去重，避免重复 tagId 触发数据库唯一约束 uk_article_tag
+            List<Long> distinctTagIds = new ArrayList<>(new LinkedHashSet<>(tagIds));
+            for (Long tagId : distinctTagIds) {
                 ArticleTag at = new ArticleTag();
                 at.setArticleId(articleId);
                 at.setTagId(tagId);
